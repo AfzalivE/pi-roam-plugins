@@ -1,7 +1,7 @@
-# Pi app mods
+# Pi Roam plugins
 
-Personal mods for [Pi Roam](https://pi.dev), ported from
-[herdr-app-mods](https://github.com/AfzalivE/herdr-app-mods). Each is a Pi Roam plugin.
+Personal plugins for [Pi Roam](https://pi.dev), ported from
+[herdr-app-mods](https://github.com/AfzalivE/herdr-app-mods).
 
 - [**branch-prs**](plugins/branch-prs/README.md): **PRs** in the title bar lists the pull requests in the current branch's
   stack.
@@ -12,9 +12,17 @@ Personal mods for [Pi Roam](https://pi.dev), ported from
 
 ## Install
 
-On Pi's Plugins page, choose **Add plugin** and give this folder's full path.
+On Pi's Plugins page, choose **Add plugin** and enter:
+
+```text
+git:github.com/AfzalivE/pi-roam-plugins
+```
+
+That adds all three; turn off the ones you don't want there. They need Pi Roam 1.12 or later.
 
 ## Develop
+
+Clone the repository and add the clone's full path as the plugin instead, so Pi runs your copy.
 
 This needs Node 26.15.1 or later.
 
@@ -26,3 +34,7 @@ npm test        # needs Chrome or Chromium
 ```
 
 Press **Apply** on the Plugins page to load an edit. `SHOTS=<folder> npm test` saves screenshots.
+
+## License
+
+[MIT](LICENSE). Review includes code from Pi Roam and icons from Lucide: see [its notices](plugins/review/LICENSE).
