@@ -33,4 +33,4 @@ changes the base has too.
 
 Forked from Pi Roam 1.12.0: `plugins/vcs` (the pane, `review-pane.tsx` being `changes-pane.tsx`) and
 `plugins/git/git-run.ts` in `@earendil-works/pi-roam`. To take over a later version's changes, compare the two versions of
-those files. That code is Earendil's: this repository's license doesn't cover it.
+those files. Pi is MIT, Copyright (c) 2026 Earendil Inc.: [LICENSE](LICENSE) keeps its notice.
