@@ -1,0 +1,38 @@
+.popup {
+	inline-size: min(380px, 90vw);
+	max-block-size: min(420px, 80vh);
+	overflow-y: auto;
+}
+
+.current {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.number {
+	margin-inline-end: var(--semantic-dimension-space-gap-small);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+.title {
+	color: var(--semantic-color-text-secondary);
+}
+
+.error {
+	padding: var(--semantic-dimension-space-gap-small);
+}
+
+.icon {
+	color: var(--semantic-color-text-secondary);
+}
+
+.icon[data-state="open"] {
+	color: var(--semantic-color-icon-positive);
+}
+
+.icon[data-state="closed"] {
+	color: var(--semantic-color-icon-negative);
+}
+
+.icon[data-state="merged"] {
+	color: light-dark(#8250df, #a371f7);
+}

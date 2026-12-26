@@ -1,0 +1,30 @@
+import { openInPlugin } from "./plugin.ts";
+
+export const messages = openInPlugin.messages({
+	en: {
+		openIn: "Open in",
+		openInCommand: "Open in…",
+		customize: "Customize apps…",
+		customizeCommand: "Open in: Customize apps…",
+		apps: "Open in apps",
+		about: "The folder is the command's last argument.",
+		add: "Add app",
+		addTitle: "Add app",
+		editTitle: (name: string) => `Edit ${name}`,
+		name: "Name",
+		command: "Command",
+		commandHint: "zed --existing",
+		icon: "Icon",
+		iconHint: "Path to an app or image (optional)",
+		installed: "Installed apps",
+		save: "Save",
+		back: "Back",
+		remove: "Delete",
+		incomplete: "An app needs a name and a command.",
+		duplicate: (name: string) => `There is already an app named ${name}.`,
+		changed: "open-in.json changed since it was read. Look at the list again, then retry.",
+		notHere: "Apps open only for sessions that work on this Mac, for people with Use on it.",
+		noApp: (name: string) => `${name} is no longer in the list.`,
+		failed: (words: string) => words,
+	},
+});
