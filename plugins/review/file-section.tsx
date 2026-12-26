@@ -46,6 +46,7 @@ import { type Gap, type GapPart, type OpenedGaps, openGap, withGaps } from "./ga
 import { type Loaded, type LoadSlots, useLoad } from "./load.ts";
 import { messages } from "./messages.ts";
 import { type DiffRow, type ParsedPatch, parsePatch } from "./patch.ts";
+import type { Reads } from "./reads.ts";
 import styles from "./review.module.css";
 import { digest } from "./viewed.ts";
 
@@ -57,6 +58,9 @@ export type SectionPlace = {
 	readonly range: VcsRange;
 	/** Counts the pane's reads: a new one asks the patch again. */
 	readonly generation: number;
+	/** What the files were as the range was read, and what was read of them. */
+	readonly seen: string;
+	readonly reads: Reads;
 	/** The pane's slots its patches load through. */
 	readonly slots: LoadSlots;
 };
@@ -81,7 +85,10 @@ export const FileSection = memo(function FileSection({
 	onViewed,
 	opened,
 	onOpen,
+	first,
 }: {
+	/** Among the first files listed: drawn at once where its patch is here. */
+	readonly first: boolean;
 	readonly file: ChangedFile;
 	readonly stale: boolean;
 	readonly place: SectionPlace;
@@ -97,18 +104,19 @@ export const FileSection = memo(function FileSection({
 	readonly onOpen: (path: string, open: boolean) => void;
 }) {
 	const { t } = useMessages(messages);
-	const near = useNear();
 	const loadAll = use(LoadAll);
 	const open = opened && viewed === undefined;
 	const side = useSessionSide();
 	const commentCount = threads.reduce((sum, thread) => sum + 1 + thread.replies.length, 0);
 	const { path, previous } = file;
 	const request = useMemo(() => ({ place, path, previous }), [place, path, previous]);
+	const near = useNear(knownPatch(request) !== undefined, first);
 	const patch = useLoad(
 		(near.seen || loadAll || viewed !== undefined) && !file.binary ? request : undefined,
 		(request, ctx) => readPatch(review, request, false, ctx),
 		// A viewed file's diff is read too, near or not: it may have changed since.
 		opened && !stale,
+		knownPatch,
 	);
 	// The header stays when the body closes. Only a complete, current patch can rule out context
 	// for a mode change or rename; even a one-sided change can still have unchanged lines.
@@ -224,7 +232,7 @@ const NO_GAPS: OpenedGaps = new Map();
 /** A file's patch in `range`, `full`: with every line of the file. */
 async function readPatch(
 	review: Review,
-	{ place: { at, range, slots }, path, previous }: PatchRequest,
+	{ place: { at, range, seen, reads, slots }, path, previous }: PatchRequest,
 	full: boolean,
 	ctx: Context,
 ) {
@@ -232,7 +240,14 @@ async function readPatch(
 		() => review.patch({ at, range, path, ...(previous === undefined ? {} : { previous }), full }, ctx),
 		ctx.abortSignal,
 	);
+	if (!full) reads.get(range, seen)?.patches.set(path, patch);
 	return { ...patch, range };
+}
+
+/** The patch where it was read before, most often with the file list. */
+function knownPatch({ place: { range, seen, reads }, path }: PatchRequest) {
+	const patch = reads.get(range, seen)?.patches.get(path);
+	return patch && { ...patch, range };
 }
 
 type PatchRequest = { readonly place: SectionPlace; readonly path: string; readonly previous: string | undefined };
@@ -595,10 +610,14 @@ const STATUS_WORDS = {
 
 /**
  * Whether a section stayed near the screen (a screen's height above or below) for `NEAR_DWELL_MS` once: then its
- * patch is asked. A section a scroll only passes (a jump through the file list) asks for nothing.
+ * patch is asked. A section a scroll only passes (a jump through the file list) asks for nothing. One whose patch is
+ * `known` is drawn as it comes near, and `first` ones at once.
  */
-function useNear(): { readonly ref: (element: HTMLElement | null) => void; readonly seen: boolean } {
-	const [seen, setSeen] = useState(false);
+function useNear(
+	known: boolean,
+	first: boolean,
+): { readonly ref: (element: HTMLElement | null) => void; readonly seen: boolean } {
+	const [seen, setSeen] = useState(known && first);
 	const [mounted, setMounted] = useState<HTMLElement | null>(null);
 	const ref = useCallback((node: HTMLElement | null) => setMounted(node), []);
 	useEffect(() => {
@@ -607,7 +626,8 @@ function useNear(): { readonly ref: (element: HTMLElement | null) => void; reado
 		const observer = new IntersectionObserver(
 			(entries) => {
 				const near = entries.at(-1)?.isIntersecting ?? false;
-				if (near && dwell === undefined) dwell = setTimeout(() => setSeen(true), NEAR_DWELL_MS);
+				if (near && known) setSeen(true);
+				else if (near && dwell === undefined) dwell = setTimeout(() => setSeen(true), NEAR_DWELL_MS);
 				if (!near && dwell !== undefined) {
 					clearTimeout(dwell);
 					dwell = undefined;
@@ -620,7 +640,7 @@ function useNear(): { readonly ref: (element: HTMLElement | null) => void; reado
 			observer.disconnect();
 			clearTimeout(dwell);
 		};
-	}, [mounted, seen]);
+	}, [mounted, seen, known]);
 	return useMemo(() => ({ ref, seen }), [ref, seen]);
 }
 

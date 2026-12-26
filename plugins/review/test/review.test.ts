@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { DESKTOP, type OpenedPage, openPage, owner, person, refused } from "@earendil-works/pi-roam/v1/testing";
+import { Vcs } from "@earendil-works/pi-roam/v1/vcs";
 import { pluginsCopy, sessionIn, type TestSession } from "../../shared/test-session.ts";
 import { ReviewRepo } from "../contract.ts";
 
@@ -340,6 +341,56 @@ it("discards a file from its row, once asked", async () => {
 	assert.equal(await readFile(join(folder, "a.ts"), "utf8"), "a\n");
 });
 
+it("shows each tab as the files are now, though it keeps what it read", async () => {
+	await put("a.ts", "a\n");
+	commitAll("Start");
+	git("checkout", "-q", "-b", "work");
+	await put("b.ts", "committed\n");
+	commitAll("Add b");
+	await put("a.ts", "first\n");
+	await start();
+	await open();
+	const shows = (words: string) => wait(`${text("[data-review-diffs]")}?.includes(${JSON.stringify(words)})`);
+	const hides = (words: string) => wait(`!${text("[data-review-diffs]")}?.includes(${JSON.stringify(words)})`);
+	const tab = (scope: string) => page.browser.click(`[data-review-scope="${scope}"]`);
+	await shows("first");
+	await tab("branch");
+	await shows("committed");
+	await tab("uncommitted");
+	await hides("committed");
+	// Both tabs are read by now: neither may show this one's old text once the pane noticed.
+	await put("a.ts", "other\n");
+	await shows("other");
+	await tab("branch");
+	await shows("other");
+	await hides("first");
+	commitAll("Commit a");
+	await tab("uncommitted");
+	await wait(`${text("[data-review-diffs]")} === "No uncommitted changes"`);
+});
+
+it("opens on what was read ahead, then on the files as they are", async () => {
+	await put("a.ts", "a\n");
+	commitAll("Start");
+	await put("a.ts", "ahead\n");
+	await start();
+	await page.open(at.address);
+	// Read ahead as the session shows; nothing on the page says so.
+	await page.browser.evaluate("new Promise((done) => setTimeout(done, 2000))");
+	assert.equal(await page.browser.evaluate(has("[data-review-pane]")), false);
+	await put("a.ts", "since then\n");
+	// Within the page, as the + menu opens it. The first paint of the pane has its diff already.
+	const first = await page.browser.evaluate<string>(`(async () => {
+		history.pushState(null, "", ${JSON.stringify(at.address.replace("?", "/-/~side/afzal.review.pane?"))});
+		dispatchEvent(new PopStateEvent("popstate"));
+		while (!document.querySelector("[data-review-diffs]")) await new Promise(requestAnimationFrame);
+		await new Promise(requestAnimationFrame);
+		return document.querySelector("[data-review-diffs]").textContent;
+	})()`);
+	assert.match(first, /ahead/);
+	await wait(`${text("[data-review-diffs]")}?.includes("since then")`);
+});
+
 describe("on the server", () => {
 	type Ref = Parameters<Parameters<typeof page.server.host.root>[0]>[0];
 	const as = <T>(call: (repo: Awaited<ReturnType<typeof repoOf>>) => Promise<T>, principal = page.as) =>
@@ -378,6 +429,54 @@ describe("on the server", () => {
 			assert.equal(await readFile(join(folder, file), "utf8"), `${file}\n`);
 		for (const file of ["added", "untracked", "moved-to"]) assert.ok(!existsSync(join(folder, file)), file);
 		assert.equal(git("status", "--porcelain"), " M kept\n?? untracked-too\n");
+	});
+
+	it("reads the same patches as Pi's own review, all at once", async () => {
+		const many = (word: string) => Array.from({ length: 60 }, (_, line) => `${word} ${line}\n`).join("");
+		for (const file of ["edited", "with space", "naïve.txt", "gone", "moved", "mode", "cr", "b/ b/x"]) {
+			await mkdir(dirname(join(folder, file)), { recursive: true });
+			await put(file, many(file));
+		}
+		await writeFile(join(folder, "binary"), Buffer.from([0, 1, 2]));
+		commitAll("Start");
+		await put("edited", many("edited").replace("edited 30", "diff --git a/x b/x\n--- a/y\n+++ b/y"));
+		await put("with space", `${many("with space")}more`);
+		await put("naïve.txt", "new\n");
+		await rm(join(folder, "gone"));
+		git("mv", "moved", "moved to");
+		await put("moved to", `${many("moved")}more\n`);
+		await chmod(join(folder, "mode"), 0o755);
+		await put("cr", many("cr").replaceAll("\n", "\r\n"));
+		await put("b/ b/x", "x\n");
+		await writeFile(join(folder, "binary"), Buffer.from([0, 3]));
+		await put("fresh", "fresh\n");
+		await put("fresh and empty", "");
+		await put("large", many("large ".repeat(2000)));
+		await start();
+		await page.server.host.root(
+			async (ctx) => {
+				const where = { machine: at.machine, folder };
+				const repo = await ctx.get(ReviewRepo, { session: at.session });
+				const vcs = await ctx.get(Vcs, { session: at.session });
+				for (const commit of [false, true]) {
+					if (commit) commitAll("All of it");
+					const range = commit
+						? { from: git("rev-parse", "HEAD").trim(), to: git("rev-parse", "HEAD").trim() }
+						: { from: "working", to: "working" };
+					const { files, patches } = await repo.listing({ at: where, range }, ctx);
+					assert.deepEqual(files, await vcs.files({ at: where, range }, ctx));
+					const read = new Map(patches.map((patch) => [patch.path, patch.text]));
+					for (const { path, previous } of files.files) {
+						const alone = await vcs.patch({ at: where, range, path, ...(previous ? { previous } : {}) }, ctx);
+						if (path === "large") assert.equal(read.get(path), undefined);
+						else if (read.has(path)) assert.equal(read.get(path), alone.text, path);
+						else assert.fail(`${path} was not read`);
+					}
+				}
+			},
+			context,
+			{ principal: page.as },
+		);
 	});
 
 	it("discards nothing outside the repository", async () => {

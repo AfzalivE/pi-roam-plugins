@@ -49,6 +49,11 @@ export class Git {
 		return this.#capture(["git", ...HARDENED, ...filters, ...args], limit, context);
 	}
 
+	/** As `run`, for a command that reads no file of the work tree, so runs no filter: one process, not two. */
+	quick(args: readonly string[], limit: number, context: Context): Promise<GitOutput> {
+		return this.#capture(["git", ...HARDENED, ...args], limit, context);
+	}
+
 	/** As `run`, refused in the command's words unless it exits 0. */
 	async must(args: readonly string[], limit: number, context: Context): Promise<GitOutput> {
 		const out = await this.run(args, limit, context);

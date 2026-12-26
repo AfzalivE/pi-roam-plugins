@@ -19,12 +19,14 @@ const LOADING = { kind: "loading" } as const;
 
 /**
  * What `load` answers for `key` (`undefined`: nothing to ask): asked again when the key changes, the answer for an
- * earlier key kept as `stale` meanwhile. A closed section can read its previous answer without asking again.
+ * earlier key kept as `stale` meanwhile. A closed section can read its previous answer without asking again. `peek`: the
+ * answer where the page has it already, shown at once and not asked.
  */
 export function useLoad<Key, T>(
 	key: Key | undefined,
 	load: (key: Key, ctx: Context) => Promise<T>,
 	active = true,
+	peek?: (key: Key) => T | undefined,
 ): Loaded<T> {
 	const action = useAction();
 	const [answer, setAnswer] = useState<{ readonly key: Key; readonly loaded: Loaded<T> }>();
@@ -32,8 +34,16 @@ export function useLoad<Key, T>(
 	const ask = useEffectEvent((request: Key, signal: AbortSignal) =>
 		action.overlap((ctx) => load(request, withAbortSignal(signal, ctx))),
 	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: looked up once per key, as `load` asks once.
+	const known = useMemo(() => (key === undefined ? undefined : peek?.(key)), [key]);
 	useEffect(() => {
-		if (key === undefined || !active) return;
+		if (key === undefined) return;
+		if (known !== undefined) {
+			// Kept as the answer before the next key's.
+			setAnswer({ key, loaded: { kind: "ready", value: known, stale: false } });
+			return;
+		}
+		if (!active) return;
 		const aborted = new AbortController();
 		void ask(key, aborted.signal).then((result) => {
 			if (aborted.signal.aborted) return;
@@ -48,12 +58,14 @@ export function useLoad<Key, T>(
 			});
 		});
 		return () => aborted.abort();
-	}, [key, active]);
+	}, [key, active, known]);
 	return useMemo((): Loaded<T> => {
-		if (answer === undefined || key === undefined) return LOADING;
+		if (key === undefined) return LOADING;
+		if (known !== undefined) return { kind: "ready", value: known, stale: false };
+		if (answer === undefined) return LOADING;
 		if (answer.key === key) return answer.loaded;
 		return answer.loaded.kind === "ready" ? { ...answer.loaded, stale: true } : LOADING;
-	}, [answer, key]);
+	}, [answer, key, known]);
 }
 
 /**

@@ -16,6 +16,8 @@ all of that pane, and:
 - **Commit all** commits every uncommitted change, untracked files too, with your hooks and signing.
 - **Discard** on a file's row, with the pointer on it, puts it back as committed, or deletes a new file, after asking. It can't be undone.
 - **Viewed** lasts across reloads, in this browser, until the file's diff changes.
+- **Fast**: a session's changes are read as it shows, and both tabs together, in one `git diff` each rather than one per
+  file. What was read is kept while the files stay as they are.
 - **Live**: while it shows, the pane looks every 4 seconds whether the files changed. Past 200 changed files, an edit to
   one of the rest may wait for Refresh or the end of the agent's turn.
 

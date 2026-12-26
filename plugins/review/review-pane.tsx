@@ -39,7 +39,7 @@ import { type Thread, threadsOf } from "./anchors.ts";
 import { BaseChoices, loadBase, type Repo, saveBase } from "./base-picker.tsx";
 import { type Review, StaleReview, ThreadCard } from "./comments.tsx";
 import { CommitBox } from "./commit-box.tsx";
-import { ReviewRepo } from "./contract.ts";
+import { type RepoRead, ReviewRepo, type Scope } from "./contract.ts";
 import { useCurrentFile } from "./current-file.ts";
 import type { Layout } from "./diff-lines.tsx";
 import { FileList, type ListShared } from "./file-list.tsx";
@@ -48,6 +48,8 @@ import { FindBar } from "./find-bar.tsx";
 import { useLive } from "./live.ts";
 import { type Loaded, LoadSlots, useLoad } from "./load.ts";
 import { messages } from "./messages.ts";
+import { loadScope, openRepository, saveScope } from "./open.ts";
+import { type Reads, readsOf } from "./reads.ts";
 import styles from "./review.module.css";
 import { useTurnEnds } from "./turns.ts";
 import { loadViewed, saveViewed, type Viewed, viewedKey } from "./viewed.ts";
@@ -125,9 +127,12 @@ function RepositoryReview({
 	const refresh = useCallback(() => setRefreshes((count) => count + 1), []);
 	const generation = turns + refreshes;
 	const asked = useMemo(() => (repo === undefined ? undefined : { repo, generation, base }), [repo, generation, base]);
-	const stack = useLoad(asked, ({ repo, base }, ctx) =>
-		repo.stack({ at: location, ...(base === undefined ? {} : { base }) }, ctx),
-	);
+	const reads = readsOf(session, location);
+	const read = useLoad(asked, ({ repo, base }, ctx) => openRepository(repo, reads, location, base, ctx));
+	// Opened again: as it was left, until it is read anew.
+	const [left] = useState(() => reads.opened.get(base ?? ""));
+	const stack: Loaded<RepoRead> =
+		read.kind === "loading" && left !== undefined ? { kind: "ready", value: left, stale: true } : read;
 	switch (hold.kind) {
 		case "loading":
 			return <Text className={styles.note}>{t("loading")}</Text>;
@@ -172,6 +177,7 @@ function RepositoryReview({
 			review={hold.held.plain}
 			stack={stack.value.stack}
 			repo={repo}
+			reads={reads}
 			seen={stack.value.seen}
 			goneBase={stack.value.baseGone ? base : undefined}
 			onBase={onBase}
@@ -187,12 +193,7 @@ type Picked =
 const ALL: Picked = { kind: "all" };
 
 /** What the pane shows: the uncommitted changes alone, or the branch (all changes since the base, or picked commits). */
-type Scope = "uncommitted" | "branch";
-
 const SCOPES: readonly Scope[] = ["uncommitted", "branch"];
-
-/** The scope picked last in this browser, in any repository. */
-const SCOPE_KEY = "afzal.review.scope";
 
 /**
  * What the diffs side shows: every listed file's diff, scrolled to `jump` (a file picked in the list: `count` tells
@@ -226,11 +227,13 @@ function StackView({
 	generation,
 	onRefresh,
 	repo,
+	reads,
 	seen,
 	goneBase,
 	onBase,
 }: {
 	readonly repo: Repo;
+	readonly reads: Reads;
 	/** What the files were as the stack was read. */
 	readonly seen: string;
 	/** The base asked for, where there is none of that name. */
@@ -246,9 +249,7 @@ function StackView({
 }) {
 	const { t } = useMessages(messages);
 	const [picked, setPicked] = useState<Picked>(ALL);
-	const [scope, setScope] = useState<Scope>(() =>
-		localStorage.getItem(SCOPE_KEY) === "branch" ? "branch" : "uncommitted",
-	);
+	const [scope, setScope] = useState(loadScope);
 	const [layout, setLayout] = useState<Layout>("unified");
 	const repository = `${location.machine}:${stack.root}`;
 	const [viewed, setViewed] = useState(() => loadViewed(repository));
@@ -270,12 +271,31 @@ function StackView({
 		(): SectionPlace | undefined =>
 			range === undefined
 				? undefined
-				: { at: location, machine: location.machine, root: stack.root, range, generation, slots },
-		[location, stack.root, range, generation, slots],
+				: { at: location, machine: location.machine, root: stack.root, range, generation, seen, reads, slots },
+		[location, stack.root, range, generation, seen, reads, slots],
 	);
 	// Keep the list and the place it came from together: the old list is for display only.
 	const errorText = useErrorText();
-	const files = useLoad(place, (source, ctx) => readFiles(review, source, shown, errorText, ctx), !refreshing);
+	const files = useLoad(
+		place,
+		(source, ctx) => readFiles(review, repo, source, shown, errorText, ctx),
+		!refreshing,
+		(source) => knownFiles(source, shown),
+	);
+	// The other tab's changes, read while this one is looked at.
+	const other = useMemo(() => {
+		if (!uncommitted) return working && { from: working.revision, to: working.revision };
+		return rangeOf(stack.revisions, ALL);
+	}, [uncommitted, working, stack.revisions]);
+	useLoad(
+		files.kind === "ready" && !files.stale ? other : undefined,
+		async (range, ctx) => {
+			if (reads.get(range, seen) === undefined)
+				reads.put(range, seen, await repo.listing({ at: location, range }, ctx));
+			return true;
+		},
+		!refreshing,
+	);
 	const listing = files.kind === "ready" ? files.value : undefined;
 	const changed = listing?.changed;
 	const stale = refreshing || (files.kind === "ready" && files.stale);
@@ -335,7 +355,7 @@ function StackView({
 	);
 	const onScope = (next: Scope) => {
 		setScope(next);
-		localStorage.setItem(SCOPE_KEY, next);
+		saveScope(next);
 	};
 	const pick = useCallback(
 		(revision: string, extend: boolean) =>
@@ -469,19 +489,44 @@ function StackView({
 	);
 }
 
+/** A range's files as the pane shows them (`branch`: the new folders' read with them), and the pick kept among them. */
+type Read = {
+	readonly place: SectionPlace;
+	readonly changed: ChangedFiles;
+	readonly branch: ReadonlyMap<string, Loaded<ChangedFiles>>;
+	readonly retained: Shown | undefined;
+};
+
+/** The files where they were read before; none where the pick is in a new folder, which has to be asked. */
+function knownFiles(place: SectionPlace, shown: Shown | undefined): Read | undefined {
+	const changed = place.reads.get(place.range, place.seen)?.files;
+	if (changed === undefined) return undefined;
+	const nothing = { place, changed, branch: NO_FOLDERS, retained: undefined };
+	if (shown === undefined || !sameRange(shown.place.range, place.range)) return nothing;
+	const path = shown.kind === "one" ? shown.file.path : shown.jump.path;
+	if (changed.folders.some((folder) => path.startsWith(`${folder.path}/`))) return undefined;
+	const file = changed.files.find((each) => each.path === path);
+	if (file === undefined) return nothing;
+	const listed = shown.kind === "all" && changed.files.length <= MANY_FILES;
+	return { ...nothing, retained: listed ? { ...shown, place } : { kind: "one", file, place } };
+}
+
+const NO_FOLDERS: Read["branch"] = new Map();
+
 /**
  * On a refresh of the same range, find the picked file by path. Follow only its branch of
  * the lazy tree (even if now closed); an open folder uses the same answer in the file list.
  */
 async function readFiles(
 	review: Review,
+	repo: Repo,
 	place: SectionPlace,
 	shown: Shown | undefined,
 	errorText: ReturnType<typeof useErrorText>,
 	ctx: Context,
-) {
-	const { at, range } = place;
-	const changed = await review.files({ at, range }, ctx);
+): Promise<Read> {
+	const { at, range, seen, reads } = place;
+	const { files: changed } = reads.get(range, seen) ?? reads.put(range, seen, await repo.listing({ at, range }, ctx));
 	const branch = new Map<string, Loaded<ChangedFiles>>();
 	let retained: Shown | undefined;
 	if (shown && sameRange(shown.place.range, range)) {
@@ -615,8 +660,9 @@ function Diffs({
 	// Keep a picked section in the same keyed list when a refresh crosses the file limit.
 	const one = shown?.kind === "one";
 	const files = one ? [shown.file] : many ? [] : changed.files;
-	const section = (file: ChangedFile) => (
+	const section = (file: ChangedFile, index: number) => (
 		<FileSection
+			first={index < FIRST_FILES}
 			file={file}
 			key={file.path}
 			layout={layout}
@@ -838,6 +884,9 @@ function ScopeRow({
 		</div>
 	);
 }
+
+/** The files drawn at once as a range is picked: about a screen of them. */
+const FIRST_FILES = 4;
 
 /** How many commits the list shows before the reader asks for all of them. */
 const FOLDED_COMMITS = 5;

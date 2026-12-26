@@ -114,6 +114,7 @@ export const messages = reviewPlugin.messages({
 		noUse: "You need Use on this machine to review its changes here.",
 		unreachable: "The machine can't be reached now.",
 		changed: "The files changed since you looked. Check them, then try again.",
+		badRevision: "This range isn't part of the repository now: refresh.",
 		conflicts: "Resolve the merge conflicts first.",
 		failed: (words: string) => words,
 	},

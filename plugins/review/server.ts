@@ -16,13 +16,14 @@ import type { LocationInput } from "@earendil-works/pi-roam/v1/harness";
 import { callerOfPrincipal, type ExecutionEnv, placedFolder, Things } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { placeReachNow } from "@earendil-works/pi-roam/v1/server/files";
-import { type Revision, STACK_MAX, type Stack } from "@earendil-works/pi-roam/v1/vcs";
+import { type Revision, STACK_MAX, type Stack, Vcs } from "@earendil-works/pi-roam/v1/vcs";
 import { admitPresent } from "../shared/present.ts";
 import { ReviewRepo } from "./contract.ts";
 import { Git } from "./git-run.ts";
+import { listingOf, WORKING } from "./listing.ts";
 import { messages } from "./messages.ts";
 
-type Repo = { readonly env: ExecutionEnv; readonly root: FolderPath; readonly git: Git };
+export type Repo = { readonly env: ExecutionEnv; readonly root: FolderPath; readonly git: Git };
 
 export default defineFacet((host) => {
 	host.serve(
@@ -51,13 +52,27 @@ export default defineFacet((host) => {
 				return { repo, now };
 			};
 			return {
-				stack: async ({ at, base }, ctx) => {
+				open: async ({ at, base, scope }, ctx) => {
 					const repo = await find(at, ctx);
 					if (repo === undefined) return { kind: "none" };
-					// Before the rest is read: a change meanwhile is found at the next look.
-					const now = await statusOf(repo, ctx);
-					return { kind: "repository", seen: now.seen, ...(await stackOf(repo, now.dirty, base, ctx)) };
+					// The digest is of the files before the rest is read: a change meanwhile is found at the next look, where
+					// one missed would keep the old diffs as the new files'.
+					const [now, commits] = await Promise.all([statusOf(repo, ctx), stackOf(repo, base, ctx)]);
+					const { stack, baseGone } = withWorking(commits, now.dirty);
+					const newest = stack.revisions[0]?.revision;
+					const oldest = scope === "uncommitted" ? newest : stack.revisions.at(-1)?.revision;
+					let listing = null;
+					if (newest !== undefined && oldest !== undefined && (scope === "branch" || now.dirty)) {
+						const range = { from: oldest, to: newest };
+						listing = {
+							range,
+							listing: await listingOf(repo, await ctx.get(Vcs, { session }), at, range, ctx),
+						};
+					}
+					return { kind: "repository", seen: now.seen, stack, baseGone, listing };
 				},
+				listing: async ({ at, range }, ctx) =>
+					listingOf(await must(at, ctx), await ctx.get(Vcs, { session }), at, range, ctx),
 				seen: async ({ at }, ctx) => (await statusOf(await must(at, ctx), ctx)).seen,
 				refs: async ({ at }, ctx) => refsOf(await must(at, ctx), ctx),
 				commit: async ({ at, message, seen }, ctx) => {
@@ -80,7 +95,7 @@ export default defineFacet((host) => {
 });
 
 async function repoOf(env: ExecutionEnv, folder: string, context: Context): Promise<Repo | undefined> {
-	const out = await new Git(env, folder).run(["rev-parse", "--show-toplevel"], 64 * 1024, context);
+	const out = await new Git(env, folder).quick(["rev-parse", "--show-toplevel"], 64 * 1024, context);
 	if (out.exitCode !== 0) return undefined;
 	const placed = await placedFolder(env, out.stdout.trim(), context);
 	return placed.ok ? { env, root: placed.value, git: new Git(env, placed.value) } : undefined;
@@ -122,17 +137,16 @@ const FIELDS_BEFORE_PATH: Readonly<Record<string, number>> = { "1": 8, "2": 9, u
 
 const LOG_FORMAT = "--format=%H%x00%h%x00%an%x00%at%x00%s%x1e";
 
-/** The stack as Pi's git backend reads it, but from branch `asked` where given. */
-async function stackOf({ root, git }: Repo, dirty: boolean, asked: string | undefined, context: Context) {
+type StackOf = { readonly stack: Stack; readonly baseGone: boolean };
+
+/** The stack as Pi's git backend reads it, without the working copy, but from branch `asked` where given. */
+async function stackOf({ root, git }: Repo, asked: string | undefined, context: Context): Promise<StackOf> {
 	const [branchOut, head] = await Promise.all([
-		git.run(["symbolic-ref", "--quiet", "--short", "HEAD"], 4096, context),
-		git.run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], 4096, context),
+		git.quick(["symbolic-ref", "--quiet", "--short", "HEAD"], 4096, context),
+		git.quick(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], 4096, context),
 	]);
 	const branch = branchOut.exitCode === 0 ? branchOut.stdout.trim() : "";
-	const working: Revision[] = dirty
-		? [{ revision: "working", kind: "working", short: "", title: "", author: "", at: epochNow() }]
-		: [];
-	const stack: Stack = { root, backend: "git", branch, base: null, revisions: working, cut: false };
+	const stack: Stack = { root, backend: "git", branch, base: null, revisions: [], cut: false };
 	if (head.exitCode !== 0) return { stack, baseGone: false };
 	const picked = asked === undefined ? null : await baseAt(git, asked, context);
 	const base = picked ?? (await defaultBase(git, branch, context));
@@ -140,27 +154,28 @@ async function stackOf({ root, git }: Repo, dirty: boolean, asked: string | unde
 	const log = await git.must(["log", LOG_FORMAT, "-n", `${STACK_MAX + 1}`, span, "--"], 4 * 1024 * 1024, context);
 	const commits = revisionsIn(log.stdout);
 	return {
-		stack: {
-			...stack,
-			base,
-			revisions: [...working, ...commits.slice(0, STACK_MAX)],
-			cut: commits.length > STACK_MAX,
-		},
+		stack: { ...stack, base, revisions: commits.slice(0, STACK_MAX), cut: commits.length > STACK_MAX },
 		baseGone: asked !== undefined && picked === null,
 	};
 }
 
+function withWorking({ stack, baseGone }: StackOf, dirty: boolean): StackOf {
+	if (!dirty) return { stack, baseGone };
+	const working: Revision = { revision: WORKING, kind: "working", short: "", title: "", author: "", at: epochNow() };
+	return { stack: { ...stack, revisions: [working, ...stack.revisions] }, baseGone };
+}
+
 /** Where `HEAD` left branch `name`; `null` where there is no such branch or nothing in common. */
 async function baseAt(git: Git, name: string, context: Context): Promise<Stack["base"]> {
-	for (const ref of [`refs/heads/${name}`, `refs/remotes/${name}`]) {
-		const merge = await git.run(["merge-base", "HEAD", ref], 4096, context);
-		if (merge.exitCode === 0) return { name, revision: merge.stdout.trim() };
-	}
-	return null;
+	const [local, remote] = await Promise.all(
+		["heads", "remotes"].map((kind) => git.quick(["merge-base", "HEAD", `refs/${kind}/${name}`], 4096, context)),
+	);
+	const merge = local!.exitCode === 0 ? local! : remote!;
+	return merge.exitCode === 0 ? { name, revision: merge.stdout.trim() } : null;
 }
 
 async function defaultBase(git: Git, branch: string, context: Context): Promise<Stack["base"]> {
-	const origin = await git.run(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], 4096, context);
+	const origin = await git.quick(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], 4096, context);
 	const named = origin.exitCode === 0 ? [origin.stdout.trim()] : [];
 	for (const name of [...named, "origin/main", "origin/master", "main", "master"]) {
 		const base = name === branch ? null : await baseAt(git, name, context);
