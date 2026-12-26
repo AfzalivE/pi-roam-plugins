@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "afzal.review",
+	"version": "0.1.0",
+	"title": "Review",
+	"description": "Pi's Changes pane, forked: find, a file list that stays open, any base branch, commit and discard.",
+	"icon": "rate_review",
+	"requires": ["pi.vcs", "pi.git"]
+}

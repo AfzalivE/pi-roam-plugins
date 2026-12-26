@@ -1,0 +1,319 @@
+// The Review pane on a real Pi, page and repository.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { DESKTOP, type OpenedPage, openPage, owner, person, refused } from "@earendil-works/pi-roam/v1/testing";
+import { pluginsCopy, sessionIn, type TestSession } from "../../shared/test-session.ts";
+import { ReviewRepo } from "../contract.ts";
+
+let page: OpenedPage;
+let plugins: string;
+let folder: string;
+let at: TestSession;
+
+const git = (...args: string[]) => execFileSync("git", ["-C", folder, ...args], { encoding: "utf8" });
+const put = (file: string, text: string) => writeFile(join(folder, file), text);
+const commitAll = (message: string) => {
+	git("add", "-A");
+	git("commit", "-q", "-m", message);
+};
+const lines = (word: string, count = 80) =>
+	Array.from({ length: count }, (_, line) => `const ${word}${line} = ${line};\n`).join("");
+const name = (index: number) => `file-${String(index).padStart(2, "0")}.ts`;
+
+beforeEach(async () => {
+	folder = await realpath(await mkdtemp(join(tmpdir(), "review-")));
+	execFileSync("git", ["init", "-q", "-b", "main", folder]);
+	git("config", "user.name", "T");
+	git("config", "user.email", "t@example.com");
+	git("config", "commit.gpgSign", "false");
+	plugins = await pluginsCopy();
+});
+
+afterEach(async () => {
+	await page?.close(context);
+	await rm(dirname(plugins), { recursive: true, force: true });
+	await rm(folder, { recursive: true, force: true });
+});
+
+async function start(width = 1600) {
+	page = await openPage(
+		{ plugins: [plugins], as: owner, viewport: { ...DESKTOP, width }, ownServer: "its own plugins" },
+		context,
+	);
+	at = await sessionIn(page.server, folder, context);
+}
+
+const wait = (expression: string) => page.browser.wait(expression);
+const has = (selector: string) => `document.querySelector(${JSON.stringify(selector)}) !== null`;
+const text = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.textContent`;
+const files = () =>
+	page.browser.evaluate<string[]>(
+		`[...document.querySelectorAll("[data-review-tree-file]")].map((each) => each.dataset.reviewTreeFile)`,
+	);
+const shot = async (file: string) => {
+	if (process.env.SHOTS) await page.browser.screenshot(join(process.env.SHOTS, file));
+};
+const open = () => page.open(at.address.replace("?", "/-/~side/afzal.review.pane?"));
+
+describe("the pane", () => {
+	const BAR = "[data-review-find] input";
+	const FILES = 12;
+	const key = (options: string) =>
+		page.browser.evaluate(
+			`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ${options} }))`,
+		);
+	const count = (words: string) => wait(`${text("[data-review-find-count]")} === ${JSON.stringify(words)}`);
+	/** The current match is in the diffs' view, in `file`. */
+	const currentIn = (file: string) =>
+		wait(`(() => {
+			const [range] = CSS.highlights.get("afzal-review-find-current") ?? [];
+			if (!range) return false;
+			const at = range.getBoundingClientRect();
+			const view = document.querySelector("[data-review-diffs]").getBoundingClientRect();
+			const section = range.startContainer.parentElement.closest("[data-review-file]");
+			return section.dataset.reviewFile === ${JSON.stringify(file)} && at.top >= view.top && at.bottom <= view.bottom;
+		})()`);
+
+	beforeEach(async () => {
+		for (let index = 0; index < FILES; index++) await put(name(index), lines("before"));
+		commitAll("Start");
+		for (let index = 0; index < FILES; index++) await put(name(index), lines("after"));
+		await put(name(3), `${lines("after")}const Needle = "a(b";\n`);
+		await put(name(11), `${lines("after")}const needle = 1;\n`);
+	});
+
+	it("finds text in diffs not scrolled to, and steps through it", async () => {
+		await start();
+		await open();
+		await wait(`document.querySelectorAll("[data-review-tree-file]").length === ${FILES}`);
+		const composer = `[...document.querySelectorAll("textarea, [contenteditable=true]")].find((each) => !each.closest("[data-review-pane]"))`;
+		await wait(`${composer} !== undefined`);
+		await page.browser.evaluate(`${composer}.focus()`);
+		// In the chat it is the browser's.
+		await key(`key: "f", code: "KeyF", metaKey: true`);
+		assert.equal(await page.browser.evaluate(`document.activeElement === ${composer}`), true);
+		await page.browser.click("[data-review-diff] [data-change]");
+		await key(`key: "f", code: "KeyF", metaKey: true`);
+		await wait(`document.activeElement === document.querySelector(${JSON.stringify(BAR)})`);
+		await page.browser.type(BAR, "needle");
+		await count("1 of 2");
+		await currentIn(name(3));
+		await shot("review-find.png");
+		await key(`key: "Enter"`);
+		await count("2 of 2");
+		await currentIn(name(11));
+		await key(`key: "Enter"`);
+		await currentIn(name(3));
+		await key(`key: "Escape"`);
+		await wait(`!(${has("[data-review-find-count]")})`);
+		await page.browser.type(BAR, "a(b");
+		await count("1 of 1");
+	});
+
+	it("keeps a narrow pane's file list open after a pick, until its bar is clicked", async () => {
+		await start(900);
+		await open();
+		const shown = `document.querySelector("[data-review-file-list]")?.getBoundingClientRect().height > 0`;
+		await wait(shown);
+		await page.browser.click(`[data-review-tree-file="${name(1)}"]`);
+		await wait(`document.querySelector('[data-review-tree-file="${name(1)}"]').ariaCurrent === "true"`);
+		assert.ok(await page.browser.evaluate(shown));
+		await page.browser.click("[data-review-navigator]");
+		await wait(`!(${shown})`);
+	});
+
+	it("keeps Viewed across a reload, and drops it as the file changes under the open pane", async () => {
+		await start(2100);
+		await open();
+		const box = `[data-review-file="${name(0)}"] [data-review-viewed]`;
+		const checked = `document.querySelector(${JSON.stringify(box)})?.checked`;
+		await wait(has(`[data-review-file="${name(0)}"] [data-review-diff]`));
+		await wait(`(() => {
+			const list = document.querySelector("[data-review-file-list]").getBoundingClientRect();
+			const diffs = document.querySelector("[data-review-diffs]").getBoundingClientRect();
+			return list.width > 0 && diffs.right <= list.left && list.top < diffs.bottom;
+		})()`);
+		await shot("review.png");
+		await page.browser.click(box);
+		await wait(`${checked} === true`);
+		await page.browser.reload();
+		await wait(`${checked} === true`);
+		// Every read of the reload is over: what follows is the pane's own look at the files.
+		await wait(has(`[data-review-file="${name(1)}"] [data-review-diff]`));
+		await page.browser.evaluate("new Promise((done) => setTimeout(done, 1500))");
+		assert.equal(await page.browser.evaluate(checked), true);
+		// The same count of lines: only the diff itself tells.
+		await put(name(0), lines("other"));
+		await wait(`${checked} === false`);
+		await wait(`${text(`[data-review-file="${name(0)}"]`)}.includes("other0")`);
+	});
+
+	it("shares its comments with Pi's own pane", async () => {
+		await start();
+		await open();
+		await wait(has(`[data-review-file="${name(0)}"] [data-review-line="new:1"]`));
+		await page.browser.click(`[data-review-file="${name(0)}"] [data-review-line="new:1"]`);
+		await page.browser.type("[data-review-file] textarea", "Why this?");
+		await page.browser.evaluate(
+			`[...document.querySelectorAll("[data-review-file] button")].find((each) => each.textContent === "Save").click()`,
+		);
+		await wait(has("[data-review-thread]"));
+		await page.open(at.address.replace("?", "/-/~side/pi.vcs.changes?"));
+		await wait(`${text("[data-vcs-thread]")}?.includes("Why this?")`);
+	});
+});
+
+it("compares with the branch picked, and remembers it", async () => {
+	await put("main.ts", "main\n");
+	commitAll("Main");
+	git("checkout", "-q", "-b", "model");
+	await put("model.ts", "model\n");
+	commitAll("Model");
+	git("checkout", "-q", "-b", "list");
+	await put("list.ts", "list\n");
+	commitAll("List");
+	await start();
+	await open();
+	await wait(`document.querySelectorAll("[data-review-tree-file]").length === 2`);
+	await page.browser.click("[data-review-base]");
+	const model = `[...document.querySelectorAll('[role="option"]')].find((each) => each.textContent.includes("model"))`;
+	await wait(`${model} !== undefined`);
+	await shot("review-base.png");
+	await page.browser.evaluate(`${model}.click()`);
+	await wait(`document.querySelectorAll("[data-review-tree-file]").length === 1`);
+	assert.deepEqual(await files(), ["list.ts"]);
+	await page.browser.reload();
+	await wait(`${text("[data-review-base]")}?.includes("model")`);
+	git("branch", "-D", "model");
+	await page.browser.reload();
+	await wait(`document.querySelector("[data-review-pane]")?.textContent.includes("model is gone")`);
+	await wait(`document.querySelectorAll("[data-review-tree-file]").length === 2`);
+});
+
+it("commits every change from the pane, with the repository's hooks", async () => {
+	await put("a.ts", "a\n");
+	commitAll("Start");
+	await put("a.ts", "b\n");
+	await put("new.ts", "new\n");
+	await mkdir(join(folder, ".git/hooks"), { recursive: true });
+	await writeFile(join(folder, ".git/hooks/pre-commit"), "#!/bin/sh\necho no commits today >&2\nexit 1\n");
+	await chmod(join(folder, ".git/hooks/pre-commit"), 0o755);
+	await start();
+	await open();
+	await wait(`document.querySelectorAll("[data-review-tree-file]").length === 2`);
+	await page.browser.type("[data-review-commit] input", "Change a");
+	await page.browser.click("[data-review-commit] button");
+	await wait(`${text("[data-review-commit]")}?.includes("no commits today")`);
+	await rm(join(folder, ".git/hooks/pre-commit"));
+	// The failed one staged the files: the pane reads that before it commits again.
+	await wait(`document.querySelector("[data-review-files][data-stale]") === null`);
+	await page.browser.evaluate("new Promise((done) => setTimeout(done, 1000))");
+	await page.browser.click("[data-review-commit] button");
+	await wait(`!(${has("[data-review-commit]")})`);
+	assert.equal(git("log", "-1", "--format=%s").trim(), "Change a");
+	assert.equal(git("status", "--porcelain"), "");
+});
+
+it("discards a file from its header, once asked", async () => {
+	await put("a.ts", "a\n");
+	await put("b.ts", "b\n");
+	commitAll("Start");
+	await put("a.ts", "changed\n");
+	await put("b.ts", "changed\n");
+	await start();
+	await open();
+	await page.browser.click('[data-review-file="a.ts"] [data-review-discard]');
+	await wait(has("[data-review-ask]"));
+	assert.equal(await readFile(join(folder, "a.ts"), "utf8"), "changed\n");
+	await shot("review-discard.png");
+	await page.browser.click("[data-review-discard-yes]");
+	await wait(`document.querySelectorAll("[data-review-tree-file]").length === 1`);
+	assert.deepEqual(await files(), ["b.ts"]);
+	assert.equal(await readFile(join(folder, "a.ts"), "utf8"), "a\n");
+});
+
+describe("on the server", () => {
+	type Ref = Parameters<Parameters<typeof page.server.host.root>[0]>[0];
+	const as = <T>(call: (repo: Awaited<ReturnType<typeof repoOf>>) => Promise<T>, principal = page.as) =>
+		page.server.host.root(async (ctx) => call(await repoOf(ctx)), context, { principal });
+	const repoOf = async (ctx: Ref) => {
+		const ref = await ctx.get(ReviewRepo, { session: at.session });
+		const where = { machine: at.machine, folder };
+		return {
+			seen: () => ref.seen({ at: where }, ctx),
+			commit: (seen: string) => ref.commit({ at: where, message: "M", seen }, ctx),
+			discard: async (path: string, previous?: string) =>
+				ref.discard(
+					{ at: where, path, ...(previous ? { previous } : {}), seen: await ref.seen({ at: where }, ctx) },
+					ctx,
+				),
+		};
+	};
+
+	it("discards one file only, however it changed", async () => {
+		for (const file of ["edited", "staged", "deleted", "moved", "kept", "it's *"]) await put(file, `${file}\n`);
+		commitAll("Start");
+		for (const file of ["edited", "staged", "kept", "it's *"]) await put(file, "changed\n");
+		git("add", "staged");
+		await rm(join(folder, "deleted"));
+		git("mv", "moved", "moved-to");
+		await put("added", "added\n");
+		git("add", "added");
+		await put("untracked", "untracked\n");
+		await put("untracked-too", "untracked\n");
+		await start();
+		await as(async (repo) => {
+			for (const file of ["edited", "staged", "deleted", "added", "untracked", "it's *"]) await repo.discard(file);
+			await repo.discard("moved-to", "moved");
+		});
+		for (const file of ["edited", "staged", "deleted", "moved", "it's *"])
+			assert.equal(await readFile(join(folder, file), "utf8"), `${file}\n`);
+		for (const file of ["added", "untracked", "moved-to"]) assert.ok(!existsSync(join(folder, file)), file);
+		assert.equal(git("status", "--porcelain"), " M kept\n?? untracked-too\n");
+	});
+
+	it("discards nothing outside the repository", async () => {
+		await put("a", "a\n");
+		commitAll("Start");
+		const outside = `${folder}-outside`;
+		await writeFile(outside, "mine\n");
+		await start();
+		await as(async (repo) => {
+			await assert.rejects(repo.discard(`../${outside.split("/").at(-1)}`));
+			await assert.rejects(repo.discard(outside));
+		});
+		assert.equal(await readFile(outside, "utf8"), "mine\n");
+		await rm(outside);
+	});
+
+	it("refuses to commit files changed since they were seen, or in conflict", async () => {
+		await put("a", "a\n");
+		commitAll("Start");
+		await put("a", "b\n");
+		await start();
+		await as(async (repo) => {
+			const seen = await repo.seen();
+			await put("a", "c\n");
+			await refused(repo.commit(seen), "invalid", "changed");
+			commitAll("Ours");
+			git("checkout", "-q", "-b", "other", "HEAD~1");
+			await put("a", "d\n");
+			commitAll("Theirs");
+			assert.throws(() => git("merge", "-q", "main"));
+			await refused(repo.commit(await repo.seen()), "invalid", "conflicts");
+		});
+	});
+
+	it("does nothing for a person without Use on the machine", async () => {
+		await put("a", "a\n");
+		await start();
+		const viewer = await person(page.server, { name: "Vic", in: [at.session], role: "viewer" }, context);
+		await as((repo) => refused(repo.seen(), "invalid", "noUse"), viewer);
+	});
+});
