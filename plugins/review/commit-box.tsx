@@ -11,8 +11,11 @@ export function CommitBox({
 	repo,
 	at,
 	seen,
+	clean,
 	onDone,
 }: {
+	/** There is nothing to commit. */
+	readonly clean: boolean;
 	readonly repo: Repo;
 	readonly at: LocationInput;
 	readonly seen: string;
@@ -22,7 +25,7 @@ export function CommitBox({
 	const { t } = useMessages(messages);
 	const action = useAction();
 	const [message, setMessage] = useState("");
-	const ready = message.trim() !== "" && !action.pending;
+	const ready = message.trim() !== "" && !clean && !action.pending;
 	const commit = async () => {
 		if (!ready) return;
 		const result = await action.run((ctx) => repo.commit({ at, message: message.trim(), seen }, ctx));

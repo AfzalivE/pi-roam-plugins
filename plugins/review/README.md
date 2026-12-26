@@ -7,6 +7,7 @@ all of that pane, and:
   every diff listed, the ones not scrolled to included. **Enter** and **Shift-Enter** step, **Esc** clears. Folded and
   Viewed files aren't searched; the bar counts them.
 - **The file list** is to the right of the diffs from 36rem, and above them in a narrower pane, open until you click its bar.
+- **Uncommitted and Branch** always show, and the pane opens on the one picked last, Uncommitted at first.
 - **Any base**: click the branch after the arrow to compare with another, such as the branch below in a stack. Kept per
   folder in this browser.
 - **Commit all** commits every uncommitted change, untracked files too, with your hooks and signing.

@@ -105,6 +105,8 @@ export const messages = reviewPlugin.messages({
 		compareWith: "Compare with",
 		defaultBranch: "Default branch",
 		baseGone: (base: string) => `${base} is gone or shares no history: comparing with the default branch.`,
+		noUncommitted: "No uncommitted changes",
+		noBranchChanges: "No changes on this branch",
 		commitMessage: "Commit message",
 		commitAll: "Commit all",
 		discard: "Discard changes",

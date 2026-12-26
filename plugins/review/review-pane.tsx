@@ -192,6 +192,9 @@ type Scope = "uncommitted" | "branch";
 
 const SCOPES: readonly Scope[] = ["uncommitted", "branch"];
 
+/** The scope picked last in this browser, in any repository. */
+const SCOPE_KEY = "afzal.review.scope";
+
 /**
  * What the diffs side shows: every listed file's diff, scrolled to `jump` (a file picked in the list: `count` tells
  * one pick of it from the next), or one file's alone (a pick in a long list, or inside a new folder); each for the
@@ -244,8 +247,9 @@ function StackView({
 }) {
 	const { t } = useMessages(messages);
 	const [picked, setPicked] = useState<Picked>(ALL);
-	// The reader's pick of a scope; none: uncommitted while there is something uncommitted.
-	const [chosen, setChosen] = useState<Scope>();
+	const [scope, setScope] = useState<Scope>(() =>
+		localStorage.getItem(SCOPE_KEY) === "branch" ? "branch" : "uncommitted",
+	);
 	const [layout, setLayout] = useState<Layout>("unified");
 	const repository = `${location.machine}:${stack.root}`;
 	const [viewed, setViewed] = useState(() => loadViewed(repository));
@@ -256,11 +260,10 @@ function StackView({
 	const [navigatorOpen, setNavigatorOpen] = useState(true);
 	const [slots] = useState(() => new LoadSlots(PATCHES_AT_ONCE));
 	const working = stack.revisions[0]?.kind === "working" ? stack.revisions[0] : undefined;
-	const both = working !== undefined && stack.revisions.length > 1;
-	const uncommitted = working !== undefined && (chosen !== "branch" || !both);
-	const scope: Scope = uncommitted ? "uncommitted" : "branch";
+	const uncommitted = scope === "uncommitted";
 	const { from, to } =
-		(uncommitted ? { from: working.revision, to: working.revision } : rangeOf(stack.revisions, picked)) ?? {};
+		(uncommitted ? working && { from: working.revision, to: working.revision } : rangeOf(stack.revisions, picked)) ??
+		{};
 	const range = useMemo(() => (from === undefined || to === undefined ? undefined : { from, to }), [from, to]);
 	// The comments of this repository, as threads by file.
 	const byFile = useMemo(() => threadsByFile(comments, stack), [comments, stack]);
@@ -327,7 +330,8 @@ function StackView({
 		[place, stale, many],
 	);
 	const onScope = (next: Scope) => {
-		setChosen(next);
+		setScope(next);
+		localStorage.setItem(SCOPE_KEY, next);
 	};
 	const pick = useCallback(
 		(revision: string, extend: boolean) =>
@@ -373,7 +377,7 @@ function StackView({
 				onBase={onBase}
 				repo={repo}
 			/>
-			{both ? <ScopeSwitch onScope={onScope} scope={scope} /> : null}
+			<ScopeSwitch onScope={onScope} scope={scope} />
 			<div className={styles.split}>
 				<nav aria-label={t("files")} className={styles.navigator} data-open={navigatorOpen || undefined}>
 					<button
@@ -422,7 +426,9 @@ function StackView({
 					ref={diffs}
 					inert={listing !== undefined && range !== undefined && !sameRange(listing.place.range, range)}
 				>
-					{range === undefined ? <Text className={styles.note}>{t("noChanges")}</Text> : null}
+					{range === undefined ? (
+						<Text className={styles.note}>{t(uncommitted ? "noUncommitted" : "noBranchChanges")}</Text>
+					) : null}
 					{range !== undefined && files.kind === "loading" ? (
 						<Text className={styles.note}>{t("loading")}</Text>
 					) : null}
@@ -449,7 +455,9 @@ function StackView({
 					) : null}
 				</div>
 			</div>
-			{uncommitted ? <CommitBox at={location} onDone={onRefresh} repo={repo} seen={seen} /> : null}
+			{uncommitted ? (
+				<CommitBox at={location} clean={working === undefined} onDone={onRefresh} repo={repo} seen={seen} />
+			) : null}
 		</div>
 	);
 }

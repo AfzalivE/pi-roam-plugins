@@ -180,6 +180,8 @@ it("compares with the branch picked, and remembers it", async () => {
 	commitAll("List");
 	await start();
 	await open();
+	await wait(`${text("[data-review-diffs]")} === "No uncommitted changes"`);
+	await page.browser.click('[data-review-scope="branch"]');
 	await wait(`document.querySelectorAll("[data-review-tree-file]").length === 2`);
 	await page.browser.click("[data-review-base]");
 	const model = `[...document.querySelectorAll('[role="option"]')].find((each) => each.textContent.includes("model"))`;
@@ -215,9 +217,14 @@ it("commits every change from the pane, with the repository's hooks", async () =
 	await wait(`document.querySelector("[data-review-files][data-stale]") === null`);
 	await page.browser.evaluate("new Promise((done) => setTimeout(done, 1000))");
 	await page.browser.click("[data-review-commit] button");
-	await wait(`!(${has("[data-review-commit]")})`);
+	// The pane stays on Uncommitted, with its box, and shows the next change.
+	await wait(`${text("[data-review-diffs]")} === "No uncommitted changes"`);
+	assert.ok(await page.browser.evaluate(has("[data-review-commit]")));
+	await shot("review-clean.png");
 	assert.equal(git("log", "-1", "--format=%s").trim(), "Change a");
 	assert.equal(git("status", "--porcelain"), "");
+	await put("a.ts", "c\n");
+	await wait(`document.querySelectorAll("[data-review-tree-file]").length === 1`);
 });
 
 it("discards a file from its header, once asked", async () => {
