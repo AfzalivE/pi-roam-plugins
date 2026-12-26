@@ -7,6 +7,8 @@ Personal plugins for [Pi Roam](https://pi.dev), ported from
   stack.
 - [**open-in**](plugins/open-in/README.md): **Open in** in the title bar opens the session's worktree in Finder or an app
   you add.
+- [**projects**](plugins/projects/README.md): **Projects**, an app where one conversation coordinates a stream of work: it
+  starts threads, each in a worktree of its own, and tracks them. Modelled on Claude's Projects.
 - [**review**](plugins/review/README.md): **Review**, a fork of Pi's Changes pane with find, a file list that stays open,
   any base branch, commit and discard. It takes the place of Herdr's branch-changes, but for go to definition.
 
@@ -18,7 +20,7 @@ On Pi's Plugins page, choose **Add plugin** and enter:
 git:github.com/AfzalivE/pi-roam-plugins
 ```
 
-That adds all three; turn off the ones you don't want there. They need Pi Roam 1.12 or later.
+That adds all four; turn off the ones you don't want there. They need Pi Roam 1.12 or later.
 
 ## Develop
 
