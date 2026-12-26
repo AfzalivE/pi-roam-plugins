@@ -21,13 +21,13 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import { FolderPicker } from "@earendil-works/pi-roam/v1/web/files";
-import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { type ComponentType, type ReactNode, useState } from "react";
 import { MEMORY_INDEX } from "./brief.ts";
 import { GOAL_MAX, INSTRUCTIONS_MAX, NOTIFY, type SettingsChange } from "./contract.ts";
 import { IconPicker } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import type { ProjectModel } from "./model.ts";
+import { ModelsProblem, ProjectModelPicker, useOffered } from "./offered.tsx";
 import styles from "./projects.module.css";
 import { SECTIONS, type SectionName } from "./route.ts";
 import { ScheduleRow } from "./schedules-tab.tsx";
@@ -234,8 +234,7 @@ function General({ model, name, onGone }: SettingsProps) {
 	const { t } = useMessages(messages);
 	const { settings } = model;
 	const { may, error, set } = useChange(model);
-	const models = useSessionModels(model.project, "new");
-	const offered = models.kind === "ready" ? models.rows : undefined;
+	const offered = useOffered(model.project);
 	const place = useWorkspace(model.project, NO_READ);
 	const rename = place.kind === "ready" ? place.held.can.rename : undefined;
 	const naming = useAction();
@@ -277,16 +276,17 @@ function General({ model, name, onGone }: SettingsProps) {
 				value={settings.instructions}
 			/>
 			<h3>{t("models")}</h3>
+			<ModelsProblem offered={offered} />
 			<Row text={t("coordinatorText")} title={t("coordinator")}>
-				<ModelPicker
-					models={offered}
+				<ProjectModelPicker
+					offered={offered}
 					value={settings.coordinatorModel}
 					{...(may ? { onChange: (coordinatorModel) => void set({ coordinatorModel }) } : {})}
 				/>
 			</Row>
 			<Row text={t("threadsText")} title={t("threads")}>
-				<ModelPicker
-					models={offered}
+				<ProjectModelPicker
+					offered={offered}
 					value={settings.threadModel}
 					{...(may
 						? {
