@@ -3,13 +3,6 @@
 import { formatNumber } from "@earendil-works/pi-roam/v1";
 import { reviewPlugin } from "./plugin.ts";
 
-const SHORT: Intl.NumberFormatOptions = {
-	maximumFractionDigits: 1,
-	maximumSignificantDigits: 3,
-	roundingPriority: "lessPrecision",
-	useGrouping: false,
-};
-
 /** The version control plugin's texts, by key. */
 export const messages = reviewPlugin.messages({
 	en: {
@@ -33,14 +26,9 @@ export const messages = reviewPlugin.messages({
 		commits: (count: number) => (count === 1 ? "1 commit" : `${count} commits`),
 		stackCut: "Older commits aren't listed.",
 		pickHint: "Click a revision to see it alone, Shift-click another to see a span.",
-		/** The summary line over the files. */
-		filesChanged: (count: number) => (count === 1 ? "1 file changed" : `${count} files changed`),
 		filesCut: "More files changed than are listed.",
 		/** The navigator's name, and a folder's count of changed files in the file list. */
 		files: "Files",
-		treeNumber: (value: number) => formatNumber(value, SHORT),
-		addedLines: (n: number) => `Added: ${formatNumber(n)}`,
-		removedLines: (n: number) => `Removed: ${formatNumber(n)}`,
 		fileCount: (count: number) => (count === 1 ? "1 file" : `${formatNumber(count)} files`),
 		manyFiles: "Many files changed: pick one in the file list to see its diff.",
 		foldersInList: "New folders of many files are in the file list: pick a file there to see its diff.",
@@ -52,8 +40,6 @@ export const messages = reviewPlugin.messages({
 		unified: "Unified",
 		split: "Split",
 		layout: "Layout",
-		allLines: "All lines",
-		allLinesFor: (path: string) => `All lines in ${path}`,
 		collapse: "Collapse",
 		expand: "Expand",
 		viewed: "Viewed",
@@ -109,10 +95,20 @@ export const messages = reviewPlugin.messages({
 		noBranchChanges: "No changes on this branch",
 		commitMessage: "Commit message",
 		commitAll: "Commit all",
-		discard: "Discard changes",
+		discard: "Discard",
 		discardFile: (path: string) => `Discard changes to ${path}`,
-		askDiscard: "Discard this file's changes? This can't be undone.",
-		askDelete: "Delete this file? This can't be undone.",
+		askDiscard: (name: string) => `Discard changes to ${name}? This can't be undone.`,
+		askDelete: (name: string) => `Delete ${name}? This can't be undone.`,
+		viewedFile: (path: string) => `Viewed: ${path}`,
+		changesTitle: "Changes",
+		filesChip: (count: number) => (count === 1 ? "1 file" : `${formatNumber(count)} files`),
+		versus: (branch: string, base: string) => `${branch} vs ${base}`,
+		workingToo: "commits + working tree",
+		moreLines: (count: number) => (count === 1 ? "+1 more line" : `+${formatNumber(count)} more lines`),
+		showLines: "Show these lines",
+		showBelow: (count: number) => `Show ${count} more lines below the code above`,
+		showAbove: (count: number) => `Show ${count} more lines above the code below`,
+		wholeCut: "This file is too large to show more of its lines.",
 		delete: "Delete",
 		/** Refusals. */
 		noUse: "You need Use on this machine to review its changes here.",
@@ -122,10 +118,3 @@ export const messages = reviewPlugin.messages({
 		failed: (words: string) => words,
 	},
 });
-
-/** A line count in the file tree. Keep K and M across languages; localize the decimal separator. */
-export function treeLineCount(t: ReturnType<typeof messages.in>, count: number): string {
-	if (count < 1_000) return String(count);
-	// 999.5K rounds to 1M, not 1000K.
-	return count < 999_500 ? `${t("treeNumber", count / 1_000)}K` : `${t("treeNumber", count / 1_000_000)}M`;
-}

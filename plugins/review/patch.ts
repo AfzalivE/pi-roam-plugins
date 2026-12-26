@@ -4,6 +4,8 @@
 // Each side's code is gathered too (`old`, `new`): the page colors a side as one text, so a comment or a string that
 // opens on one line colors the lines after it on that side alone.
 
+import type { Gap } from "./gaps.ts";
+
 /** How a line changed: kept (on both sides), added (new side only) or removed (old side only). */
 export type Change = "same" | "add" | "remove";
 
@@ -15,6 +17,8 @@ export type DiffRow =
 			readonly oldStart: number;
 			readonly newStart: number;
 			readonly section: string;
+			/** Set by `withGaps`: the lines left out here. */
+			readonly gap?: Gap;
 	  }
 	| {
 			readonly kind: "line";

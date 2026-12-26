@@ -9,6 +9,7 @@ import type { CodeToken } from "@earendil-works/elanor-react";
 import type { Side } from "@earendil-works/pi-roam/v1/vcs";
 import { CodeLines, type ShownLines, useCodeColors, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
+import { type Gap, type GapPart, STEP, WHOLE_MAX } from "./gaps.ts";
 import { messages } from "./messages.ts";
 import type { DiffRow, ParsedPatch } from "./patch.ts";
 import styles from "./review.module.css";
@@ -31,6 +32,7 @@ export type DiffLinesProps = {
 	readonly under: (row: number) => ReactNode;
 	/** The rows something shows under: a row's look changes when this changes. */
 	readonly underRows: ReadonlySet<number>;
+	readonly onGap: (gap: Gap, part: GapPart) => void;
 };
 
 /** A row as the split layout draws it: a hunk's head, or a pair of lines (either side may be empty). */
@@ -96,7 +98,7 @@ function UnifiedRow({
 	readonly tokensOf: TokensOf;
 }) {
 	const row = props.parsed.rows[index]!;
-	if (row.kind === "hunk") return <HunkRow row={row} />;
+	if (row.kind === "hunk") return <HunkRow onGap={props.onGap} row={row} />;
 	const side: Side = row.change === "remove" ? "old" : "new";
 	return (
 		<>
@@ -105,11 +107,7 @@ function UnifiedRow({
 				data-change={row.change}
 				data-selected={selected(props.selection, row) || undefined}
 			>
-				<LineNumber number={row.old} onSelect={props.onSelect} side="old" />
-				<LineNumber number={row.new} onSelect={props.onSelect} side="new" />
-				<span aria-hidden="true" className={styles.sign}>
-					{SIGNS[row.change]}
-				</span>
+				<LineNumber number={row[side]} onSelect={props.onSelect} side={side} />
 				<Code marks={marks.get(index)} row={row} tokens={tokensOf(row, side)} />
 			</div>
 			{props.underRows.has(index) ? <div className={styles.under}>{props.under(index)}</div> : null}
@@ -132,7 +130,7 @@ function SplitLine({
 	const { rows } = props.parsed;
 	if (split.kind === "hunk") {
 		const row = rows[split.row]!;
-		return row.kind === "hunk" ? <HunkRow row={row} /> : null;
+		return row.kind === "hunk" ? <HunkRow onGap={props.onGap} row={row} /> : null;
 	}
 	const half = (index: number | undefined, side: Side) => {
 		const row = index === undefined ? undefined : rows[index];
@@ -173,12 +171,36 @@ function SplitLine({
 /** The signs of the changes, as a diff writes them. */
 const SIGNS = { same: " ", add: "+", remove: "-" } as const;
 
-/** A hunk's head: where it starts on each side, and its section (a function's name, as the diff found it). */
-function HunkRow({ row }: { readonly row: Extract<DiffRow, { kind: "hunk" }> }) {
+/** The lines left out before a hunk: how many, opened by a click, and the hunk's section (a function's name). */
+function HunkRow({
+	row: { gap, section },
+	onGap,
+}: {
+	readonly row: Extract<DiffRow, { kind: "hunk" }>;
+	readonly onGap: DiffLinesProps["onGap"];
+}) {
+	const { t } = useMessages(messages);
+	const pill = (part: GapPart, label: string, title: string) => (
+		<button
+			className={styles.pill}
+			data-review-gap={part}
+			onClick={() => gap && onGap(gap, part)}
+			title={title}
+			type="button"
+		>
+			{label}
+		</button>
+	);
 	return (
 		<div className={styles.hunk} data-review-hunk="">
-			<span className={styles.hunkHead}>{`@@ -${row.oldStart} +${row.newStart} @@`}</span>
-			{row.section === "" ? null : <span className={styles.hunkSection}>{row.section}</span>}
+			{gap === undefined ? null : pill("all", t("moreLines", gap.hidden ?? STEP), t("showLines"))}
+			{gap?.hidden !== undefined && gap.hidden > WHOLE_MAX ? (
+				<>
+					{pill("down", `+${STEP} ↓`, t("showBelow", STEP))}
+					{gap.key === "end" ? null : pill("up", `+${STEP} ↑`, t("showAbove", STEP))}
+				</>
+			) : null}
+			{section === "" ? null : <span className={styles.hunkSection}>{section}</span>}
 		</div>
 	);
 }

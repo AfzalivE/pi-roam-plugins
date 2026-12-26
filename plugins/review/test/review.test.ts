@@ -154,6 +154,45 @@ describe("the pane", () => {
 		await wait(`${text(`[data-review-file="${name(0)}"]`)}.includes("other0")`);
 	});
 
+	it("marks a file viewed from the list before its diff was read, and the diff's change still drops it", async () => {
+		await start();
+		await open();
+		const file = name(FILES - 1);
+		const box = `document.querySelector('[data-review-row-viewed="${file}"]')`;
+		await wait(`${box} !== null`);
+		await page.browser.evaluate(`${box}.click()`);
+		// Its digest is in once the diff was read.
+		await wait(`(() => {
+			const kept = Object.keys(localStorage).find((key) => key.startsWith("afzal.review.viewed"));
+			const marks = new Map(JSON.parse(localStorage.getItem(kept) ?? "[]"));
+			return marks.size === 1 && [...marks.values()][0] !== "";
+		})()`);
+		await put(file, `${lines("other")}const needle = 1;\n`);
+		await wait(`${box}.checked === false`);
+	});
+
+	it("folds a file from its head, which stays in view, and opens its tab from its name", async () => {
+		await start();
+		await open();
+		const file = `[data-review-file="${name(0)}"]`;
+		// Beside the name, where the folder goes.
+		const beside = () =>
+			page.browser.evaluate(`document.querySelector('${file} [data-review-open-file]').nextElementSibling.click()`);
+		await wait(has(`${file} [data-review-diff]`));
+		await page.browser.evaluate(`document.querySelector("[data-review-diffs]").scrollTop = 900`);
+		await beside();
+		await wait(`!(${has(`${file} [data-review-diff]`)})`);
+		const top = await page.browser.evaluate<number>(
+			`document.querySelector('${file}').getBoundingClientRect().top - document.querySelector("[data-review-diffs]").getBoundingClientRect().top`,
+		);
+		assert.ok(top >= -1 && top < 5, `the head is at ${top}`);
+		assert.equal(await page.browser.evaluate(`location.pathname.includes("pi.files")`), false);
+		await beside();
+		await wait(has(`${file} [data-review-diff]`));
+		await page.browser.click(`${file} [data-review-open-file]`);
+		await wait(`location.pathname.includes("pi.files")`);
+	});
+
 	it("shares its comments with Pi's own pane", async () => {
 		await start();
 		await open();
@@ -167,6 +206,61 @@ describe("the pane", () => {
 		await page.open(at.address.replace("?", "/-/~side/pi.vcs.changes?"));
 		await wait(`${text("[data-vcs-thread]")}?.includes("Why this?")`);
 	});
+});
+
+it("opens the lines a diff leaves out, and marks the file read in the list", async () => {
+	const text = (changed: Record<number, string>) =>
+		Array.from({ length: 200 }, (_, index) => `${changed[index + 1] ?? `line ${index + 1}`}\n`).join("");
+	const deep = "app/src/main/kotlin/com/example/deep/section";
+	await mkdir(join(folder, deep), { recursive: true });
+	for (const file of ["Section.kt", "Other.kt"]) await put(`${deep}/${file}`, text({}));
+	await put("notes.txt", "a\n");
+	commitAll("Start");
+	await put(`${deep}/Section.kt`, text({ 50: "fifty", 70: "seventy" }));
+	await put(`${deep}/Other.kt`, text({ 100: "hundred" }));
+	await put("new.json", "{}\n");
+	await start(2100);
+	await open();
+	const section = `document.querySelector('[data-review-file="${deep}/Section.kt"]')`;
+	const gaps = `[...${section}.querySelectorAll("[data-review-hunk]")].map((each) => each.textContent)`;
+	const numbers = `[...${section}.querySelectorAll("[data-review-line]")].map((each) => each.textContent)`;
+	await wait(`${section}?.querySelector("[data-review-hunk]")`);
+	// 47 to 53 and 67 to 73 show; a gap of at most 20 lines only opens whole.
+	const said = await page.browser.evaluate<string[]>(gaps);
+	assert.equal(said.length, 3);
+	assert.match(said[0]!, /^\+46 more lines\+10 ↓\+10 ↑/);
+	assert.match(said[1]!, /^\+13 more lines(?!\+)/);
+	assert.match(said[2]!, /^\+10 more lines/);
+	const press = (gap: number, part: string) =>
+		page.browser.evaluate(
+			`${section}.querySelectorAll("[data-review-hunk]")[${gap}].querySelector('[data-review-gap="${part}"]').click()`,
+		);
+	await press(0, "up");
+	await wait(`${gaps}[0].startsWith("+36 more lines")`);
+	assert.equal(await page.browser.evaluate(`${numbers}[0]`), "37");
+	await press(1, "all");
+	await wait(`${gaps}.length === 2`);
+	await press(1, "all");
+	await wait(`${gaps}.length === 1`);
+	const shown = await page.browser.evaluate<string[]>(numbers);
+	// Each changed line shows twice: 37 to 200, each once, and the two old ones.
+	assert.equal(shown.length, 200 - 37 + 1 + 2);
+	assert.equal(shown.at(-1), "200");
+	await press(0, "down");
+	await wait(`${numbers}[0] === "1"`);
+	await shot("review-layout.png");
+	await page.browser.evaluate(`document.documentElement.dataset.colorScheme = "dark"`);
+	await page.browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+	await shot("review-layout-dark.png");
+	const current = `document.querySelector('[data-review-tree-file][aria-current="true"]')?.dataset.reviewTreeFile`;
+	await wait(`${current} === "${deep}/Other.kt"`);
+	await page.browser.evaluate(`(() => {
+		const diffs = document.querySelector("[data-review-diffs]");
+		diffs.scrollTop += ${section}.getBoundingClientRect().top - diffs.getBoundingClientRect().top + 20;
+	})()`);
+	await wait(`${current} === "${deep}/Section.kt"`);
+	await page.browser.click('[data-review-tree-file="notes.txt"], [data-review-tree-file="new.json"]');
+	await wait(`${current} === "new.json"`);
 });
 
 it("compares with the branch picked, and remembers it", async () => {
@@ -227,7 +321,7 @@ it("commits every change from the pane, with the repository's hooks", async () =
 	await wait(`document.querySelectorAll("[data-review-tree-file]").length === 1`);
 });
 
-it("discards a file from its header, once asked", async () => {
+it("discards a file from its row, once asked", async () => {
 	await put("a.ts", "a\n");
 	await put("b.ts", "b\n");
 	commitAll("Start");
@@ -235,11 +329,12 @@ it("discards a file from its header, once asked", async () => {
 	await put("b.ts", "changed\n");
 	await start();
 	await open();
-	await page.browser.click('[data-review-file="a.ts"] [data-review-discard]');
+	await page.browser.click('[data-review-discard="a.ts"]');
 	await wait(has("[data-review-ask]"));
 	assert.equal(await readFile(join(folder, "a.ts"), "utf8"), "changed\n");
 	await shot("review-discard.png");
 	await page.browser.click("[data-review-discard-yes]");
+	await wait(`!(${has("[data-review-ask]")})`);
 	await wait(`document.querySelectorAll("[data-review-tree-file]").length === 1`);
 	assert.deepEqual(await files(), ["b.ts"]);
 	assert.equal(await readFile(join(folder, "a.ts"), "utf8"), "a\n");

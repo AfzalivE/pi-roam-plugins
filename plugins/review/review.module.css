@@ -1,12 +1,5 @@
-/*
- * The version control plugin's parts: the Changes pane (its head, the revisions, the file list), a file's section and
- * its diff (unified or split, the code in the code typeface, added and removed lines on the positive and negative
- * fills, changed words on stronger ones), the threads and their form, and sent comments in the transcript. Elanor's
- * tokens only.
- */
-
-/* The pane fills its view's height and never scrolls whole: its parts scroll (`.split`). */
 /* The pane's column: the conversation picker, then the review. */
+
 .changes {
 	display: flex;
 	flex: 1 1 0;
@@ -36,47 +29,7 @@
 	padding-inline: var(--semantic-dimension-space-padding-small);
 }
 
-/* The head stays above both scrollers. The folded navigator supplies the divider in narrow panes. */
-.head {
-	display: flex;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-x-small);
-}
-
-.headLine {
-	display: flex;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
-	min-block-size: var(--semantic-dimension-size-medium);
-}
-
-.headIcon {
-	display: inline-flex;
-	flex: none;
-	color: var(--semantic-color-text-secondary);
-}
-
-.branch {
-	display: flex;
-	column-gap: 1ch;
-	min-inline-size: 0;
-	font: var(--semantic-typography-code-secondary);
-	-webkit-user-select: text;
-	user-select: text;
-}
-
-.branch > span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
 /* A long branch shouldn't swallow the comparison target. */
-.branch > span + span {
-	flex: none;
-	max-inline-size: 60%;
-	color: var(--semantic-color-text-secondary);
-}
 
 .headTools {
 	display: flex;
@@ -92,20 +45,8 @@
 }
 
 @media (width < 48rem) {
-	.headLine {
-		min-block-size: var(--semantic-dimension-size-x-large);
-		gap: var(--semantic-dimension-space-control-gap-medium);
-	}
-
-	.branch {
-		flex-wrap: wrap;
-	}
-
-	.branch > span + span {
-		max-inline-size: 100%;
-	}
-
 	/* Keep the compact controls. Each 36px segment gets half the 8px gap and 8px on its outer edge. */
+
 	.headTools {
 		--reach: var(--semantic-dimension-space-gap-small);
 		gap: calc(var(--reach) + var(--semantic-dimension-space-padding-small));
@@ -133,6 +74,7 @@
 }
 
 /* Forced colors remove Elanor's selected fill. Underline the pressed item independently of the focus ring. */
+
 @media (forced-colors: active) {
 	.layoutItem[aria-pressed="true"]::before {
 		position: absolute;
@@ -153,9 +95,6 @@
 	background: var(--semantic-color-background-fill-secondary-warning);
 }
 
-.head .note,
-.summary > :first-child,
-.viewed,
 .send {
 	font: var(--semantic-typography-ui-secondary);
 }
@@ -168,360 +107,47 @@
 	margin-inline-start: auto;
 }
 
-/* The switch between uncommitted changes and the branch, over the navigator and the diffs. */
-.scope {
-	align-self: flex-start;
-}
-
 /* The commits past the newest few, on a click. */
+
 .allCommits {
 	align-self: flex-start;
 }
 
-/* The revisions: a list of rows, the picked ones filled. */
-.revisions {
-	display: flex;
-	flex-direction: column;
-	gap: 1px;
-}
-
-.revision {
-	display: grid;
-	grid-template-columns: auto minmax(0, 1fr);
-	grid-template-areas: "title title" "sha meta";
-	align-items: center;
-	min-block-size: var(--semantic-dimension-size-medium);
-	column-gap: var(--semantic-dimension-space-gap-small);
-	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
-	border: none;
-	border-radius: var(--semantic-dimension-radius-small);
-	background: transparent;
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-secondary);
-	text-align: start;
-	cursor: pointer;
-}
-
-.revision[data-review-all] {
-	grid-template-columns: minmax(0, 1fr) auto;
-	grid-template-areas: "title meta";
-}
-
-.revision:hover {
-	background: var(--semantic-color-background-fill-secondary-hover);
-}
-
-.revision[data-picked] {
-	background: var(--semantic-color-background-fill-secondary-information);
-}
-
-.sha {
-	grid-area: sha;
-	font: var(--semantic-typography-ui-tertiary);
-	font-family: var(--semantic-typography-code-secondary-font-family);
-	color: var(--semantic-color-text-secondary);
-}
-
-.revisionTitle {
-	grid-area: title;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.revisionMeta {
-	grid-area: meta;
-	overflow-wrap: anywhere;
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-tertiary);
-}
-
-/*
- * The pane's two parts under its head, each its own scroller, so the pane never scrolls whole: the navigator (the
- * revisions and the file tree) and the diffs. Narrow (beside the chat, a phone), they stack and the navigator folds
- * into its bar; wide, the navigator is a column to the right of the diffs, always open, its bar gone.
- */
-.split {
-	display: flex;
-	flex: 1 1 0;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
-	min-block-size: 0;
-}
-
-.navigator {
-	display: flex;
-	flex: none;
-	min-inline-size: 0;
-	flex-direction: column;
-	max-block-size: 40%;
-	min-block-size: 0;
-	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-}
-
-.navigatorBar {
-	display: flex;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
-	min-block-size: var(--semantic-dimension-size-medium);
-	padding: 0 var(--semantic-dimension-space-padding-xx-small);
-	border: none;
-	border-radius: var(--semantic-dimension-radius-small);
-	background: transparent;
-	color: var(--semantic-color-text-primary);
-	font: inherit;
-	text-align: start;
-	cursor: pointer;
-}
-
-.navigatorBar:hover {
-	background: var(--semantic-color-background-fill-secondary-hover);
-}
-
-.navigatorFile {
-	flex: 1;
-	min-inline-size: 0;
-	overflow: hidden;
-	direction: rtl;
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-code-secondary);
-	text-align: end;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.navigatorBody {
-	display: none;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
-	min-block-size: 0;
-	padding-block-end: var(--semantic-dimension-space-padding-small);
-	overflow-y: auto;
-}
-
-.navigator[data-open] .navigatorBody {
-	display: flex;
-}
-
-/* The summary over the tree: the bar says it on a narrow pane. */
-.navigatorSummary {
-	display: none;
-	padding-inline: var(--semantic-dimension-space-padding-small);
-}
-
-.diffs {
-	flex: 1 1 0;
-	min-inline-size: 0;
-	min-block-size: 0;
-	overflow: auto;
-	padding-block-end: var(--semantic-dimension-space-padding-large);
-}
-
-@container review-pane (width >= 36rem) {
-	.head {
-		padding-block-end: var(--semantic-dimension-space-padding-x-small);
-		border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	}
-
-	.split {
-		flex-direction: row;
-		gap: var(--semantic-dimension-space-gap-medium);
-	}
-
-	.navigator {
-		flex: 0 0 clamp(12rem, 30%, 24rem);
-		order: 1;
-		max-block-size: none;
-		border-block-end: none;
-		border-inline-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	}
-
-	.navigatorBar {
-		display: none;
-	}
-
-	.navigatorSummary {
-		display: block;
-		margin-block-start: var(--semantic-dimension-space-gap-small);
-		padding-block-start: var(--semantic-dimension-space-padding-medium);
-		border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	}
-
-	.navigatorBody {
-		display: flex;
-		flex: 1;
-		padding-inline-start: var(--semantic-dimension-space-padding-medium);
-	}
-}
-
 /* Compact review actions keep the button's focus ring and touch feedback. */
-:is(.allLines, .allFiles, .allCommits, .cancel) {
+
+:is(.allFiles, .allCommits, .cancel) {
 	min-block-size: var(--semantic-dimension-size-small);
 	font: var(--semantic-typography-ui-secondary);
 	color: var(--semantic-color-text-secondary);
 }
 
 @media (hover: hover) {
-	:is(.allLines, .allFiles, .allCommits, .cancel):hover:not([data-disabled]) {
+	:is(.allFiles, .allCommits, .cancel):hover:not([data-disabled]) {
 		color: var(--semantic-color-text-primary);
 		background: var(--semantic-color-background-fill-ghost-neutral-hover);
 	}
-
-	.allLines[aria-pressed="true"]:hover {
-		box-shadow: inset 0 0 0 var(--semantic-dimension-border-width-default) var(--semantic-color-border-primary);
-	}
 }
 
-:is(.allLines, .allFiles, .allCommits, .cancel):active:not([data-disabled]) {
+:is(.allFiles, .allCommits, .cancel):active:not([data-disabled]) {
 	color: var(--semantic-color-text-primary);
 	background: var(--semantic-color-background-fill-ghost-neutral-active);
 }
 
 /* Back from one file's diff to every file's. */
+
 .allFiles {
 	align-self: flex-start;
 }
 
 /* The diffs: a section each. */
-.files {
-	display: flex;
-	flex-direction: column;
-	gap: var(--semantic-dimension-space-padding-large);
-}
 
-.files[data-stale],
 .fileBody[data-stale],
 [data-review-file-list][data-stale],
 [data-review-file-list] [data-stale] {
 	opacity: 0.6;
 }
 
-.summary {
-	display: inline-flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	column-gap: var(--semantic-dimension-space-gap-small);
-	min-inline-size: 0;
-}
-
 /* The file tree: rows indented by depth (`--review-depth`), a folder's chevron or a file's status first. */
-.tree {
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.treeRow {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	column-gap: var(--semantic-dimension-space-gap-x-small);
-	inline-size: 100%;
-	padding-block: 2px;
-	padding-inline: min(25%, calc(var(--semantic-dimension-space-padding-small) + var(--review-depth, 0) * 1rem))
-		var(--semantic-dimension-space-padding-small);
-	border: none;
-	border-radius: var(--semantic-dimension-radius-small);
-	background: transparent;
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-code-secondary);
-	text-align: start;
-	cursor: pointer;
-}
-
-.treeRow:hover {
-	background: var(--semantic-color-background-fill-secondary-hover);
-}
-
-.treeRow[aria-current="true"] {
-	background: var(--semantic-color-background-fill-secondary-information);
-}
-
-.treeRow[data-viewed] {
-	opacity: 0.55;
-}
-
-.treeChevron {
-	display: inline-flex;
-	flex: none;
-	min-inline-size: 1rem;
-	color: var(--semantic-color-text-secondary);
-}
-
-.treeChevron svg {
-	inline-size: 1rem;
-	block-size: 1rem;
-}
-
-.treeName {
-	flex: 1 1 8ch;
-	min-inline-size: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.treeRow .counts,
-.treeCount {
-	margin-inline-start: auto;
-}
-
-.treeCount {
-	flex: none;
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-tertiary);
-}
-
-.treeNote {
-	padding-inline: calc(var(--semantic-dimension-space-padding-small) + var(--review-depth, 0) * 1rem);
-	color: var(--semantic-color-text-secondary);
-}
-
-.folder {
-	color: var(--semantic-color-text-secondary);
-}
-
-.name {
-	color: var(--semantic-color-text-primary);
-}
-
-.status {
-	display: inline-flex;
-	flex: none;
-	align-items: center;
-	justify-content: center;
-	inline-size: 1.4em;
-	block-size: 1.4em;
-	border-radius: var(--semantic-dimension-radius-small);
-	font: var(--semantic-typography-code-secondary);
-	font-weight: 600;
-	background: var(--semantic-color-background-fill-secondary-information);
-	color: var(--semantic-color-text-on-secondary-fill-information);
-}
-
-.status[data-status="added"] {
-	background: var(--semantic-color-background-fill-secondary-positive);
-	color: var(--semantic-color-text-on-secondary-fill-positive);
-}
-
-.status[data-status="deleted"] {
-	background: var(--semantic-color-background-fill-secondary-negative);
-	color: var(--semantic-color-text-on-secondary-fill-negative);
-}
-
-.status[data-status="renamed"],
-.status[data-status="copied"] {
-	background: var(--semantic-color-background-fill-secondary-warning);
-	color: var(--semantic-color-text-on-secondary-fill-warning);
-}
-
-.counts {
-	display: inline-flex;
-	flex: none;
-	white-space: nowrap;
-	gap: var(--semantic-dimension-space-gap-x-small);
-	font: var(--semantic-typography-code-secondary);
-}
 
 .added {
 	color: var(--semantic-color-text-positive);
@@ -531,212 +157,33 @@
 	color: var(--semantic-color-text-negative);
 }
 
-.commentCount {
-	padding: 0 6px;
-	border-radius: 999px;
-	background: var(--semantic-color-background-fill-secondary-warning);
-	color: var(--semantic-color-text-on-secondary-fill-warning);
-	font: var(--semantic-typography-code-secondary);
-}
-
-/* A file's section. The counts stay with the name when the tools need their own line. */
-.file {
-	display: flex;
-	flex-direction: column;
-	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	border-radius: var(--semantic-dimension-radius-medium);
-}
-
-.fileHead {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-xx-small) var(--semantic-dimension-space-control-gap-medium);
-	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
-	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	background: var(--semantic-color-background-surface);
-	border-start-start-radius: var(--semantic-dimension-radius-medium);
-	border-start-end-radius: var(--semantic-dimension-radius-medium);
-}
-
-.chevron {
-	flex: none;
-}
-
-.fileLabel {
-	display: flex;
-	align-items: center;
-	flex: 1 1 auto;
-	gap: var(--semantic-dimension-space-control-gap-medium);
-	min-inline-size: 0;
-	font: var(--semantic-typography-code-secondary);
-}
-
-.filePath {
-	display: flex;
-	flex: 1 1 auto;
-	align-items: center;
-	inline-size: 13ch;
-	min-inline-size: 0;
-	min-block-size: var(--semantic-dimension-size-small);
-	padding: 0;
-	border: none;
-	background: transparent;
-	font: inherit;
-	text-align: start;
-	cursor: pointer;
-}
-
-.filePath .folder,
-.filePath .name {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: pre;
-}
-
-.filePath .name {
-	flex: none;
-	max-inline-size: 100%;
-}
-
-.filePath:hover .name {
-	text-decoration: underline;
-}
-
-.fileLabel .counts:empty {
-	display: none;
-}
-
 /* In a tight split, keep long totals under the end of the name, not at the far edge of the pane. */
-@container review-pane (inline-size < 20rem) {
-	.fileLabel[data-long] {
-		display: grid;
-		grid-template-columns: minmax(0, max-content) auto;
-		grid-template-areas: "path comments" "counts comments";
-		justify-content: start;
-		justify-items: end;
-		row-gap: 0;
-	}
 
-	.fileLabel[data-long] .filePath {
-		grid-area: path;
-		inline-size: auto;
-		max-inline-size: 100%;
-		min-block-size: 0;
-	}
-
-	.fileLabel[data-long] .counts {
-		grid-area: counts;
-		max-inline-size: 100%;
-		flex-wrap: wrap;
-		justify-content: end;
-		row-gap: 0;
-	}
-
-	.fileLabel[data-long] .commentCount {
-		grid-area: comments;
-	}
-
-	.fileHead:has([data-long]) .status {
-		margin-block-end: 1lh;
-	}
-}
-
-.fileTools {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-x-small);
-	margin-inline-start: auto;
-}
-
-.allLines,
 .send {
 	min-block-size: var(--semantic-dimension-size-small);
 	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-small);
 }
 
 /* Reserve the check on the left so neither the label nor Viewed moves when pressed. */
-.allLines[aria-pressed="false"] {
-	padding-inline-start: calc(
-		var(--semantic-dimension-space-padding-small) +
-		var(--semantic-dimension-size-icon) +
-		var(--semantic-dimension-space-control-gap-small)
-	);
-}
-
-.allLines[aria-pressed="true"] {
-	background: var(--semantic-color-background-fill-ghost-neutral-hover);
-	color: var(--semantic-color-text-primary);
-}
-
-.viewed {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-x-small);
-	color: var(--semantic-color-text-secondary);
-	cursor: pointer;
-}
-
-.viewed input {
-	margin: 0;
-}
 
 @media (width < 48rem) {
-	.navigatorBar,
-	.revision,
-	.treeRow,
-	.filePath,
-	.chevron,
 	.allFiles,
 	.allCommits,
-	.cancel,
-	.viewed {
+	.cancel {
 		min-block-size: var(--semantic-dimension-size-x-large);
-	}
-
-	.chevron {
-		min-inline-size: var(--semantic-dimension-size-x-large);
-	}
-
-	.fileHead {
-		padding-block: 0;
-		padding-inline-start: 0;
-		row-gap: 0;
-	}
-
-	.filePath {
-		inline-size: 11ch;
 	}
 
 	.send {
 		margin-block: var(--semantic-dimension-space-padding-small);
 	}
 
-	.send::after,
-	.allLines::after {
+	.send::after {
 		inset-block: calc((100% - var(--semantic-dimension-size-x-large)) / 2);
-	}
-
-	@container review-pane (inline-size < 20rem) {
-		/* Cover the two lines together, without pushing the totals down. */
-		.fileLabel[data-long] .filePath {
-			position: relative;
-			justify-self: stretch;
-			justify-content: end;
-			min-inline-size: var(--semantic-dimension-size-x-large);
-		}
-
-		.fileLabel[data-long] .filePath::after {
-			position: absolute;
-			inset-block-start: calc(1lh - var(--semantic-dimension-size-x-large) / 2);
-			inset-inline: 0;
-			block-size: var(--semantic-dimension-size-x-large);
-			content: "";
-		}
 	}
 }
 
 /* A query container: what shows under a row is as wide as the section, however wide the code scrolls. */
+
 .fileBody {
 	container-type: inline-size;
 	display: flex;
@@ -746,6 +193,7 @@
 }
 
 /* A patch too large to draw unasked: what it is, and Show diff. */
+
 .largeLine {
 	display: flex;
 	flex-wrap: wrap;
@@ -754,13 +202,13 @@
 	padding: var(--semantic-dimension-space-padding-small);
 }
 
-.fileBody > .note,
-.file > .note {
+.fileBody > .note {
 	padding: var(--semantic-dimension-space-padding-small);
 }
 
 /* The diff: rows of the code typeface, scrolled sideways as one, each row as wide as the widest; a tab two columns
  * wide, as everywhere code shows. */
+
 .diff {
 	overflow-x: auto;
 	tab-size: 2;
@@ -780,7 +228,6 @@
 	display: block;
 }
 
-.row,
 .half {
 	display: grid;
 	grid-template-columns: 4ch 4ch 2ch auto;
@@ -795,6 +242,7 @@
 }
 
 /* The split layout: two halves of equal width, each scrolling its long lines under its own edge. */
+
 .pair {
 	display: grid;
 	grid-template-columns: 1fr 1fr;
@@ -809,12 +257,10 @@
 	border-inline-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 }
 
-.row[data-change="add"],
 .half[data-change="add"] {
 	background: var(--semantic-color-background-fill-secondary-positive);
 }
 
-.row[data-change="remove"],
 .half[data-change="remove"] {
 	background: var(--semantic-color-background-fill-secondary-negative);
 }
@@ -824,51 +270,22 @@
 	opacity: 0.4;
 }
 
-.row[data-selected],
 .half[data-selected] {
 	background: var(--semantic-color-background-fill-secondary-warning);
 }
 
-.number {
-	padding: 0 var(--semantic-dimension-space-padding-x-small);
-	border: none;
-	background: transparent;
-	color: var(--semantic-color-text-secondary);
-	font: inherit;
-	text-align: end;
-	-webkit-user-select: none;
-	user-select: none;
-}
-
-button.number {
-	cursor: pointer;
-}
-
 /* Block stale gutters without making the inline editors inert or redrawing the rows. */
+
 :is(.files, .fileBody)[data-stale] button.number {
 	/* biome-ignore lint/correctness/noUnknownProperty: CSS UI 4, with native disabled fallback in FileBody. */
 	interactivity: inert;
 	pointer-events: none;
 }
 
-button.number:hover {
-	color: var(--semantic-color-text-primary);
-	background: var(--semantic-color-background-fill-secondary-warning);
-}
-
-.sign {
-	color: var(--semantic-color-text-secondary);
-	text-align: center;
-	-webkit-user-select: none;
-	user-select: none;
-}
-
-.row[data-change="add"] .sign,
 .half[data-change="add"] .sign {
 	color: var(--semantic-color-text-positive);
 }
 
-.row[data-change="remove"] .sign,
 .half[data-change="remove"] .sign {
 	color: var(--semantic-color-text-negative);
 }
@@ -903,22 +320,8 @@ button.number:hover {
 	color: var(--semantic-color-text-negative);
 }
 
-.hunk {
-	display: flex;
-	gap: var(--semantic-dimension-space-gap-small);
-	padding: 2px var(--semantic-dimension-space-padding-small);
-	background: var(--semantic-color-background-fill-secondary-information);
-	color: var(--semantic-color-text-on-secondary-fill-information);
-	white-space: pre;
-	-webkit-user-select: none;
-	user-select: none;
-}
-
-.hunkSection {
-	color: var(--semantic-color-text-secondary);
-}
-
 /* What shows under a row: its threads and the form, in the prose typeface, not scrolled with the code. */
+
 .under {
 	position: sticky;
 	inset-inline-start: 0;
@@ -930,6 +333,7 @@ button.number:hover {
 }
 
 /* The threads whose lines are gone, above the diff: inset as the ones under a row are. */
+
 .apart {
 	box-sizing: border-box;
 	inline-size: min(100cqi, 48rem);
@@ -937,6 +341,7 @@ button.number:hover {
 }
 
 /* A thread: Elanor's file card, as wide as what shows under the row. */
+
 .thread {
 	max-inline-size: none;
 	margin-block-end: var(--semantic-dimension-space-gap-small);
@@ -947,6 +352,7 @@ button.number:hover {
 }
 
 /* The card's media: the comment, its replies and the form, set in from the card's edge. */
+
 .threadBody {
 	display: flex;
 	flex-direction: column;
@@ -962,6 +368,7 @@ button.number:hover {
 }
 
 /* A reply: a quiet line saying who and when over what it says, ruled off from what is above it. */
+
 .reply {
 	display: flex;
 	flex-direction: column;
@@ -997,6 +404,7 @@ button.number:hover {
 }
 
 /* Comments read as the transcript's answers do: Markdown in the interface's typeface. */
+
 .commentBody {
 	--semantic-typography-prose-primary-font-family: var(--semantic-typography-ui-primary-font-family);
 	--semantic-typography-prose-secondary-font-family: var(--semantic-typography-ui-secondary-font-family);
@@ -1058,6 +466,7 @@ button.number:hover {
 }
 
 /* A person's sent comments in the transcript. */
+
 .sent {
 	display: flex;
 	flex-direction: column;
@@ -1135,61 +544,13 @@ button.number:hover {
 }
 
 /* A refresh the files' own changes start is mostly over before it shows. */
-.files[data-stale],
+
 .fileBody[data-stale],
 [data-review-file-list][data-stale] {
 	transition: opacity 0s 500ms;
 }
 
 /* The base beside the branch: a button that opens the branches. */
-.base {
-	display: inline-flex;
-	flex: 0 1 auto;
-	align-items: center;
-	min-inline-size: 0;
-	min-block-size: var(--semantic-dimension-size-small);
-	padding: 0 var(--semantic-dimension-space-padding-xx-small);
-	border: none;
-	border-radius: var(--semantic-dimension-radius-small);
-	background: transparent;
-	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-code-secondary);
-	cursor: pointer;
-}
-
-.base:hover {
-	background: var(--semantic-color-background-fill-secondary-hover);
-	color: var(--semantic-color-text-primary);
-}
-
-.base span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.discard {
-	flex: none;
-}
-
-.ask {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
-	padding: var(--semantic-dimension-space-padding-small);
-	background: var(--semantic-color-background-fill-secondary-warning);
-}
-
-.ask > :first-child {
-	flex: 1 1 12rem;
-}
-
-.commit {
-	flex: none;
-	padding-block: var(--semantic-dimension-space-padding-small);
-	border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-}
 
 .commitLine {
 	display: flex;
@@ -1207,4 +568,623 @@ button.number:hover {
 	background: transparent;
 	color: var(--semantic-color-text-primary);
 	font: var(--semantic-typography-ui-secondary);
+}
+
+/*
+ * The layout, after herdr-app-mods' branch-changes: the diffs, and to their right the list (what is compared, the
+ * commits, the files, the commit box). Narrow, the list is over the diffs and folds into its bar.
+ */
+.split {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: 0;
+}
+
+.main {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+
+.navigator {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+	min-block-size: 0;
+	max-block-size: 50%;
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+.navigatorBar,
+.navigatorSummary,
+.headLine {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+	min-block-size: var(--semantic-dimension-size-large);
+}
+
+.navigatorBar {
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.navigatorBar .counts,
+.navigatorSummary .counts {
+	margin-inline-start: auto;
+}
+
+.navigatorSummary,
+.navigatorBody {
+	display: none;
+}
+
+.navigator[data-open] .navigatorBody,
+.navigatorBody {
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: 0;
+}
+
+.navigator[data-open] .navigatorBody {
+	display: flex;
+}
+
+.lists {
+	flex: 1 1 auto;
+	min-block-size: 0;
+	overflow-y: auto;
+}
+
+.diffs {
+	flex: 1 1 0;
+	min-inline-size: 0;
+	min-block-size: 0;
+	overflow: auto;
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+
+.diffs > .note {
+	padding: var(--semantic-dimension-space-padding-medium);
+}
+
+@container review-pane (width >= 36rem) {
+	.split {
+		flex-direction: row;
+		gap: var(--semantic-dimension-space-gap-medium);
+	}
+
+	.navigator {
+		flex: 0 0 clamp(15rem, 40%, 28rem);
+		order: 1;
+		max-block-size: none;
+		border-block-end: none;
+		border-inline-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+		padding-inline-start: var(--semantic-dimension-space-padding-medium);
+	}
+
+	.navigatorBar {
+		display: none;
+	}
+
+	.navigatorSummary {
+		display: flex;
+	}
+
+	.navigator .navigatorBody {
+		display: flex;
+		flex: 1;
+	}
+}
+
+.title {
+	overflow: hidden;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.chip {
+	flex: none;
+	padding: 1px var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	white-space: nowrap;
+}
+
+.counts {
+	display: inline-flex;
+	flex: none;
+	gap: var(--semantic-dimension-space-gap-small);
+	font: var(--semantic-typography-ui-secondary);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.head {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+/* The switch, and what the branch is compared with: on a line of its own where they don't fit. */
+.scopeRow {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-small);
+}
+
+.scope {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin: 0;
+	padding: 0;
+	border: none;
+}
+
+.scopeItem {
+	min-block-size: var(--semantic-dimension-size-small);
+	padding: 0 var(--semantic-dimension-space-padding-medium);
+	border: none;
+	border-radius: 999px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	cursor: pointer;
+}
+
+.scopeItem:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.scopeItem[aria-pressed="true"] {
+	background: var(--semantic-color-background-fill-secondary-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.compared {
+	display: flex;
+	align-items: center;
+	min-inline-size: 0;
+}
+
+.base {
+	display: inline-flex;
+	align-items: center;
+	min-inline-size: 0;
+	min-block-size: var(--semantic-dimension-size-small);
+	padding: 0 var(--semantic-dimension-space-padding-x-small);
+	border: none;
+	border-radius: 999px;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	cursor: pointer;
+}
+
+.base:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.base span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.commitCount {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+/* The commits: one line each, the picked ones filled. */
+.revisions {
+	display: flex;
+	flex-direction: column;
+	margin-block-end: var(--semantic-dimension-space-gap-small);
+}
+
+.revision {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding: 0 var(--semantic-dimension-space-padding-small);
+	border: none;
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.revision:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.revision[data-picked] {
+	background: var(--semantic-color-background-fill-secondary-hover);
+}
+
+.sha {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-code-secondary);
+}
+
+.revisionTitle {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.revisionMeta {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+/* The files. */
+.list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.inside {
+	padding-inline-start: var(--semantic-dimension-space-padding-large);
+}
+
+.fileRow {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding-inline-end: var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+
+.fileRow:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.fileRow[data-current] {
+	background: var(--semantic-color-background-fill-secondary-hover);
+	box-shadow: inset 2px 0 var(--semantic-color-border-information);
+}
+
+.fileRow input,
+.viewed input {
+	flex: none;
+	margin: 0;
+	cursor: pointer;
+}
+
+.rowMain {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	align-self: stretch;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+	padding: 0;
+	padding-inline-start: var(--semantic-dimension-space-padding-small);
+	border: none;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.fileRow[data-viewed] .rowMain {
+	opacity: 0.55;
+}
+
+.fileIcon {
+	flex: none;
+	inline-size: 1rem;
+	block-size: 1rem;
+	color: var(--semantic-color-text-secondary);
+}
+
+.rowName {
+	flex: 0 1 auto;
+	overflow: hidden;
+	min-inline-size: 0;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The folder gives way first, and loses its start. */
+.rowFolder {
+	flex: 1 1000 0;
+	overflow: hidden;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	direction: rtl;
+	text-align: right;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.rowCount {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.discard {
+	flex: none;
+}
+
+@media (hover: hover) {
+	.fileRow:not(:hover, :focus-within) .discard {
+		opacity: 0;
+	}
+}
+
+.status {
+	flex: none;
+	inline-size: 1em;
+	color: var(--semantic-color-text-warning);
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: 600;
+	text-align: center;
+}
+
+.status[data-status="added"] {
+	color: var(--semantic-color-text-positive);
+}
+
+.status[data-status="deleted"] {
+	color: var(--semantic-color-text-negative);
+}
+
+.commentCount {
+	flex: none;
+	padding: 0 6px;
+	border-radius: 999px;
+	background: var(--semantic-color-background-fill-secondary-warning);
+	color: var(--semantic-color-text-on-secondary-fill-warning);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.ask {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-fill-secondary-warning);
+}
+
+.ask > :first-child {
+	flex: 1 1 10rem;
+	overflow-wrap: anywhere;
+}
+
+.commit {
+	flex: none;
+	padding-block-start: var(--semantic-dimension-space-padding-small);
+	border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+/* The diffs, edge to edge: a file's head stays while its lines scroll under it. */
+.files {
+	display: flex;
+	flex-direction: column;
+}
+
+.file {
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+.fileHead {
+	position: sticky;
+	z-index: 1;
+	inset-block-start: 0;
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: var(--semantic-dimension-size-large);
+	padding-inline: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-surface);
+	cursor: pointer;
+}
+
+.chevron {
+	flex: none;
+}
+
+.fileLabel {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.name {
+	flex: 0 1 auto;
+	overflow: hidden;
+	min-inline-size: 0;
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: 600;
+	text-align: start;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.name:hover {
+	text-decoration: underline;
+}
+
+.folder {
+	flex: 1 1000 0;
+	overflow: hidden;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.fileTools {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+}
+
+.viewed {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	cursor: pointer;
+}
+
+/* A line: its number, on the side it is on, and its code; a changed one with a bar at its edge. */
+.row {
+	display: grid;
+	grid-template-columns: 7ch auto;
+	min-block-size: 1lh;
+	white-space: pre;
+}
+
+.row[data-change="add"] {
+	background: var(--semantic-color-background-fill-secondary-positive);
+	box-shadow: inset 3px 0 var(--semantic-color-border-positive);
+}
+
+.row[data-change="remove"] {
+	background: var(--semantic-color-background-fill-secondary-negative);
+	box-shadow: inset 3px 0 var(--semantic-color-border-negative);
+}
+
+.row[data-selected] {
+	background: var(--semantic-color-background-fill-secondary-warning);
+}
+
+.number {
+	padding: 0 var(--semantic-dimension-space-padding-x-small);
+	border: none;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: inherit;
+	text-align: end;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.row .number {
+	padding-inline-end: 2ch;
+}
+
+button.number {
+	cursor: pointer;
+}
+
+/* Block stale gutters without making the inline editors inert or redrawing the rows. */
+:is(.files, .fileBody)[data-stale] button.number {
+	/* biome-ignore lint/correctness/noUnknownProperty: CSS UI 4, with native disabled fallback in FileBody. */
+	interactivity: inert;
+	pointer-events: none;
+}
+
+button.number:hover {
+	color: var(--semantic-color-text-primary);
+	background: var(--semantic-color-background-fill-secondary-warning);
+}
+
+.half .sign {
+	color: var(--semantic-color-text-secondary);
+	text-align: center;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+/* The lines left out. */
+.hunk {
+	position: sticky;
+	inset-inline-start: 0;
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	box-sizing: border-box;
+	inline-size: 100cqi;
+	padding-block: 3px;
+	padding-inline: 7ch var(--semantic-dimension-space-padding-small);
+	overflow: hidden;
+	white-space: pre;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.pill {
+	flex: none;
+	padding: 0 var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: 999px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	cursor: pointer;
+}
+
+.pill:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.hunkSection {
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	text-overflow: ellipsis;
+}
+
+@media (width < 48rem) {
+	.navigatorBar,
+	.revision,
+	.fileRow,
+	.scopeItem {
+		min-block-size: var(--semantic-dimension-size-x-large);
+	}
 }

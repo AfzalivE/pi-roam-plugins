@@ -18,15 +18,11 @@ import {
 	type VcsRange,
 } from "@earendil-works/pi-roam/v1/vcs";
 import {
-	CheckIcon,
 	ChevronRightIcon,
 	codeLanguage,
 	createPortal,
-	DeleteIcon,
 	ErrorLine,
 	ExpandMoreIcon,
-	UndoIcon,
-	useAction,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { FilePane } from "@earendil-works/pi-roam/v1/web/files";
@@ -46,6 +42,7 @@ import {
 import { placeThreads, type Thread } from "./anchors.ts";
 import { CommentForm, dedented, type Review, StaleReview, ThreadCard } from "./comments.tsx";
 import { DiffLines, type Layout, type Selection } from "./diff-lines.tsx";
+import { type Gap, type GapPart, type OpenedGaps, openGap, withGaps } from "./gaps.ts";
 import { type Loaded, type LoadSlots, useLoad } from "./load.ts";
 import { messages } from "./messages.ts";
 import { type DiffRow, type ParsedPatch, parsePatch } from "./patch.ts";
@@ -84,7 +81,6 @@ export const FileSection = memo(function FileSection({
 	onViewed,
 	opened,
 	onOpen,
-	onDiscard,
 }: {
 	readonly file: ChangedFile;
 	readonly stale: boolean;
@@ -99,83 +95,92 @@ export const FileSection = memo(function FileSection({
 	/** The section shows its diff (unless viewed): the reader's choice, else the pane's default for the file. */
 	readonly opened: boolean;
 	readonly onOpen: (path: string, open: boolean) => void;
-	/** Puts the file back as it was committed; none where the diff isn't of the uncommitted changes. */
-	readonly onDiscard: ((file: ChangedFile, ctx: Context) => Promise<unknown>) | undefined;
 }) {
 	const { t } = useMessages(messages);
-	const [whole, setWhole] = useState(false);
 	const near = useNear();
 	const loadAll = use(LoadAll);
 	const open = opened && viewed === undefined;
 	const side = useSessionSide();
 	const commentCount = threads.reduce((sum, thread) => sum + 1 + thread.replies.length, 0);
 	const { path, previous } = file;
-	const request = useMemo(() => ({ place, path, previous, whole }), [place, path, previous, whole]);
+	const request = useMemo(() => ({ place, path, previous }), [place, path, previous]);
 	const patch = useLoad(
-		(near.seen || loadAll) && !file.binary ? request : undefined,
-		async ({ place: { at, range, slots }, path, previous, whole }, ctx) => {
-			const patch = await slots.run(
-				() => review.patch({ at, range, path, ...(previous === undefined ? {} : { previous }), full: whole }, ctx),
-				ctx.abortSignal,
-			);
-			return { ...patch, range };
-		},
-		// A viewed file's diff is read too: it may have changed since.
+		(near.seen || loadAll || viewed !== undefined) && !file.binary ? request : undefined,
+		(request, ctx) => readPatch(review, request, false, ctx),
+		// A viewed file's diff is read too, near or not: it may have changed since.
 		opened && !stale,
 	);
 	// The header stays when the body closes. Only a complete, current patch can rule out context
 	// for a mode change or rename; even a one-sided change can still have unchanged lines.
 	const text = patch.kind === "ready" ? patch.value.text : undefined;
 	const mark = useMemo(() => (text === undefined ? "" : digest(text)), [text]);
-	const outOfDate =
-		viewed !== undefined && viewed !== "" && patch.kind === "ready" && !patch.stale && !stale && viewed !== mark;
+	const read = patch.kind === "ready" && !patch.stale && !stale;
 	useEffect(() => {
-		if (outOfDate) onViewed(file, undefined);
-	}, [outOfDate, onViewed, file]);
-	const [asking, setAsking] = useState(false);
-	const discarding = useAction();
+		if (!read || viewed === undefined || viewed === mark) return;
+		// Marked from the file list before the diff was read, or marked on another diff.
+		onViewed(file, viewed === "" ? mark : undefined);
+	}, [read, viewed, mark, onViewed, file]);
 	const parsed = useMemo(
 		() => (text !== undefined && text.length <= LARGE_PATCH ? parsePatch(text) : undefined),
 		[text],
 	);
-	const metadataOnly =
-		patch.kind === "ready" &&
-		!patch.stale &&
-		!patch.value.cut &&
-		parsed !== undefined &&
-		parsed.rows.length === 0 &&
-		parsed.notes.length > 0;
-	const canShowContext = !file.binary && file.status !== "added" && file.status !== "deleted" && !metadataOnly;
 	const added = file.additions > 0 ? `+${file.additions}` : "";
 	const removed = file.deletions > 0 ? `−${file.deletions}` : "";
+	// machine-paths: a repository's own `/`-separated path (git's form on every system), never a machine's.
+	const cut = path.lastIndexOf("/");
+	const toggle = () => (viewed === undefined ? onOpen(path, !open) : onViewed(file, undefined));
+	// Folded from its head while its lines are scrolled under it: the head stays in view.
+	const head = useRef<HTMLElement>(null);
+	const wasOpen = useRef(open);
+	useLayoutEffect(() => {
+		const folded = wasOpen.current && !open;
+		wasOpen.current = open;
+		const section = head.current?.parentElement;
+		const view = section?.closest("[data-review-diffs]");
+		if (!folded || !section || !view) return;
+		if (section.getBoundingClientRect().top < view.getBoundingClientRect().top)
+			section.scrollIntoView({ block: "start" });
+	}, [open]);
 	const openFile = () =>
 		// The root is placed, so it has a system to join by; a deleted file opens to say it is gone.
 		side?.open(FilePane, { machine: place.machine, path: appendedPath(place.root, path)! });
 	return (
 		<section className={styles.file} data-review-file={path} id={sectionId(path)} ref={near.ref}>
-			<header className={styles.fileHead}>
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: the chevron in it does the same from the keyboard. */}
+			<header
+				className={styles.fileHead}
+				data-review-file-head=""
+				onClick={(event) => {
+					// The name, the chevron and Viewed do their own.
+					if (!stale && !(event.target as Element).closest("button, label")) toggle();
+				}}
+				ref={head}
+			>
 				<IconButton
 					aria-expanded={open}
 					aria-label={open ? t("collapse") : t("expand")}
 					className={styles.chevron}
 					disabled={stale}
 					hierarchy="tertiary"
-					onClick={() => (viewed === undefined ? onOpen(path, !open) : onViewed(file, undefined))}
+					onClick={toggle}
 				>
 					{open ? <ExpandMoreIcon /> : <ChevronRightIcon />}
 				</IconButton>
 				<StatusLetter status={file.status} />
 				<span className={styles.fileLabel} data-long={added.length + removed.length > 10 || undefined}>
 					<button
-						className={styles.filePath}
+						className={styles.name}
 						data-review-open-file=""
 						disabled={stale}
 						onClick={openFile}
 						title={`${t("openFile")}: ${path}`}
 						type="button"
 					>
-						<PathText path={path} />
+						{path.slice(cut + 1)}
 					</button>
+					<span className={styles.folder} title={path}>
+						{cut === -1 ? "" : path.slice(0, cut)}
+					</span>
 					<span className={styles.counts}>
 						{added && <span className={styles.added}>{added}</span>}
 						{removed && <span className={styles.removed}>{removed}</span>}
@@ -183,21 +188,6 @@ export const FileSection = memo(function FileSection({
 					{commentCount > 0 ? <span className={styles.commentCount}>{commentCount}</span> : null}
 				</span>
 				<span className={styles.fileTools}>
-					{canShowContext ? (
-						<Button
-							aria-label={t("allLinesFor", path)}
-							aria-pressed={whole}
-							className={styles.allLines}
-							disabled={stale}
-							data-review-whole={whole ? "on" : "off"}
-							density="compact"
-							hierarchy="tertiary"
-							iconStart={whole ? <CheckIcon /> : undefined}
-							onClick={() => setWhole(!whole)}
-						>
-							{t("allLines")}
-						</Button>
-					) : null}
 					<label className={styles.viewed}>
 						<input
 							checked={viewed !== undefined}
@@ -208,48 +198,14 @@ export const FileSection = memo(function FileSection({
 						/>
 						{t("viewed")}
 					</label>
-					{onDiscard === undefined ? null : (
-						<IconButton
-							aria-label={t("discardFile", path)}
-							className={styles.discard}
-							data-review-discard=""
-							disabled={stale || discarding.pending}
-							hierarchy="tertiary"
-							onClick={() => setAsking(true)}
-							title={t("discard")}
-						>
-							{file.status === "added" ? <DeleteIcon /> : <UndoIcon />}
-						</IconButton>
-					)}
 				</span>
 			</header>
-			{asking && onDiscard !== undefined ? (
-				<div className={styles.ask} data-review-ask="">
-					<Text>{t(file.status === "added" ? "askDelete" : "askDiscard")}</Text>
-					<Button density="compact" hierarchy="tertiary" onClick={() => setAsking(false)}>
-						{t("cancel")}
-					</Button>
-					<Button
-						data-review-discard-yes=""
-						density="compact"
-						disabled={stale}
-						hierarchy="secondary"
-						onClick={async () => {
-							await discarding.run((ctx) => onDiscard(file, ctx));
-							setAsking(false);
-						}}
-						pending={discarding.pending}
-					>
-						{t(file.status === "added" ? "delete" : "discard")}
-					</Button>
-				</div>
-			) : null}
-			<ErrorLine text={discarding.error} />
 			{previous === undefined || !open ? null : <Text className={styles.note}>{t("renamedFrom", previous)}</Text>}
 			{open ? (
 				<StaleReview value={stale || (patch.kind === "ready" && patch.stale)}>
 					<FileBody
 						file={file}
+						mark={mark}
 						preview={parsed}
 						patch={patch}
 						place={place}
@@ -263,6 +219,24 @@ export const FileSection = memo(function FileSection({
 	);
 });
 
+const NO_GAPS: OpenedGaps = new Map();
+
+/** A file's patch in `range`, `full`: with every line of the file. */
+async function readPatch(
+	review: Review,
+	{ place: { at, range, slots }, path, previous }: PatchRequest,
+	full: boolean,
+	ctx: Context,
+) {
+	const patch = await slots.run(
+		() => review.patch({ at, range, path, ...(previous === undefined ? {} : { previous }), full }, ctx),
+		ctx.abortSignal,
+	);
+	return { ...patch, range };
+}
+
+type PatchRequest = { readonly place: SectionPlace; readonly path: string; readonly previous: string | undefined };
+
 /** The element id of a file's section: what the file list scrolls to. */
 export function sectionId(path: string): string {
 	return `review-file-${encodeURIComponent(path)}`;
@@ -271,6 +245,7 @@ export function sectionId(path: string): string {
 /** A file's diff, its threads and the comment being written, once its patch came. */
 function FileBody({
 	file,
+	mark,
 	preview,
 	patch,
 	place,
@@ -279,6 +254,8 @@ function FileBody({
 	layout,
 }: {
 	readonly file: ChangedFile;
+	/** The diff's digest. */
+	readonly mark: string;
 	readonly preview: ParsedPatch | undefined;
 	readonly patch: Loaded<FilePatch & { readonly range: VcsRange }>;
 	readonly place: SectionPlace;
@@ -292,9 +269,36 @@ function FileBody({
 	const [large, setLarge] = useState<"held" | "shown">("held");
 	const text = patch.kind === "ready" ? patch.value.text : undefined;
 	const held = text !== undefined && text.length > LARGE_PATCH && large === "held";
-	const parsed = useMemo(
+	const changes = useMemo(
 		() => preview ?? (text === undefined || held ? undefined : parsePatch(text)),
 		[preview, text, held],
+	);
+	// The gaps opened, on this diff: another one closes them.
+	const [gaps, setGaps] = useState<{ readonly mark: string; readonly opened: OpenedGaps }>();
+	const opened = gaps?.mark === mark ? gaps.opened : NO_GAPS;
+	const anyOpen = opened.size > 0;
+	const wholeRequest = useMemo(
+		() => (!anyOpen ? undefined : { place, path: file.path, previous: file.previous }),
+		[anyOpen, place, file.path, file.previous],
+	);
+	const wholePatch = useLoad(wholeRequest, (request, ctx) => readPatch(review, request, true, ctx), !stale);
+	const wholeText = wholePatch.kind === "ready" ? wholePatch.value : undefined;
+	// The file may have changed between the two reads, and a cut one lacks its last changes.
+	const whole = useMemo(
+		() =>
+			wholeText === undefined || wholeText.cut || digest(wholeText.text) !== mark
+				? undefined
+				: parsePatch(wholeText.text),
+		[wholeText, mark],
+	);
+	const parsed = useMemo(
+		() => changes && withGaps(changes, whole, opened, file.status !== "added" && file.status !== "deleted"),
+		[changes, whole, opened, file.status],
+	);
+	const onGap = useCallback(
+		(gap: Gap, part: GapPart) =>
+			setGaps((now) => ({ mark, opened: openGap(now?.mark === mark ? now.opened : NO_GAPS, gap, part) })),
+		[mark],
 	);
 	const placed = useMemo(
 		() => (parsed === undefined ? undefined : placeThreads(parsed.rows, threads)),
@@ -411,6 +415,7 @@ function FileBody({
 				<DiffLines
 					language={codeLanguage(file.path)}
 					layout={layout}
+					onGap={onGap}
 					onSelect={onSelect}
 					parsed={parsed}
 					selection={selectionRow === undefined ? undefined : draft}
@@ -440,6 +445,8 @@ function FileBody({
 					/>,
 					draft.container,
 				)}
+			{wholePatch.kind === "failed" ? <ErrorLine text={wholePatch.error} /> : null}
+			{wholeText?.cut ? <Text className={styles.note}>{t("wholeCut")}</Text> : null}
 			{patch.kind === "ready" && parsed !== undefined && patch.value.cut ? (
 				<Text className={styles.note}>{t("patchCut")}</Text>
 			) : null}
@@ -585,18 +592,6 @@ const STATUS_WORDS = {
 	copied: "statusCopied",
 	typechange: "statusTypechange",
 } as const;
-
-/** A path with its folder quiet and its name plain. */
-export function PathText({ path }: { readonly path: string }) {
-	// machine-paths: a repository's own `/`-separated path (git's form on every system), never a machine's.
-	const cut = path.lastIndexOf("/");
-	return (
-		<>
-			{cut === -1 ? null : <span className={styles.folder}>{path.slice(0, cut + 1)}</span>}
-			<span className={styles.name}>{path.slice(cut + 1)}</span>
-		</>
-	);
-}
 
 /**
  * Whether a section stayed near the screen (a screen's height above or below) for `NEAR_DWELL_MS` once: then its

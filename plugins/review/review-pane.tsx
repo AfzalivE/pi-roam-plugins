@@ -16,7 +16,6 @@ import {
 	type VcsRange,
 } from "@earendil-works/pi-roam/v1/vcs";
 import {
-	CallSplitIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
 	ErrorLine,
@@ -41,15 +40,15 @@ import { BaseChoices, loadBase, type Repo, saveBase } from "./base-picker.tsx";
 import { type Review, StaleReview, ThreadCard } from "./comments.tsx";
 import { CommitBox } from "./commit-box.tsx";
 import { ReviewRepo } from "./contract.ts";
+import { useCurrentFile } from "./current-file.ts";
 import type { Layout } from "./diff-lines.tsx";
+import { FileList, type ListShared } from "./file-list.tsx";
 import { FileSection, LoadAll, type SectionPlace, sameRange, sectionId } from "./file-section.tsx";
-import { FileTree, type TreeShared } from "./file-tree.tsx";
 import { FindBar } from "./find-bar.tsx";
 import { useLive } from "./live.ts";
 import { type Loaded, LoadSlots, useLoad } from "./load.ts";
 import { messages } from "./messages.ts";
 import styles from "./review.module.css";
-import { treeOf } from "./tree-model.ts";
 import { useTurnEnds } from "./turns.ts";
 import { loadViewed, saveViewed, type Viewed, viewedKey } from "./viewed.ts";
 
@@ -300,6 +299,10 @@ function StackView({
 	const diffs = useRef<HTMLDivElement>(null);
 	const [query, setQuery] = useState("");
 	useLive(pane, seen, refreshing, (ctx) => repo.seen({ at: location }, ctx), onRefresh);
+	const { current, pick: mark } = useCurrentFile(
+		diffs,
+		useMemo(() => ({ listing, shown }), [listing, shown]),
+	);
 	const discard = useCallback(
 		async (file: ChangedFile, ctx: Context) => {
 			const { path, previous } = file;
@@ -316,6 +319,7 @@ function StackView({
 	const onPick = useCallback(
 		(file: ChangedFile, listed: boolean) => {
 			if (place === undefined || stale) return;
+			mark(file.path);
 			setOpened((now) => new Map(now).set(file.path, true));
 			setShown((now) =>
 				listed && !many
@@ -327,7 +331,7 @@ function StackView({
 					: { kind: "one", place, file },
 			);
 		},
-		[place, stale, many],
+		[place, stale, many, mark],
 	);
 	const onScope = (next: Scope) => {
 		setScope(next);
@@ -342,10 +346,9 @@ function StackView({
 			),
 		[],
 	);
-	const nodes = useMemo(() => (changed === undefined ? [] : treeOf(changed, undefined)), [changed]);
-
-	const tree = useMemo(
-		(): TreeShared | undefined =>
+	const onDiscard = uncommitted ? discard : undefined;
+	const list = useMemo(
+		(): ListShared | undefined =>
 			listing === undefined
 				? undefined
 				: {
@@ -355,29 +358,17 @@ function StackView({
 						review,
 						byFile,
 						viewed,
-						picked: shown?.kind === "one" ? shown.file.path : shown?.jump.path,
+						onViewed,
+						current,
+						onDiscard,
 						folders,
 						onFolder,
 						onPick,
 					},
-		[listing, stale, review, byFile, viewed, shown, folders, onFolder, onPick],
+		[listing, stale, review, byFile, viewed, onViewed, current, onDiscard, folders, onFolder, onPick],
 	);
 	return (
 		<div className={styles.pane} data-review-pane="" ref={pane}>
-			<FindBar diffs={diffs} onQuery={setQuery} query={query} />
-			<Head
-				layout={layout}
-				onLayout={setLayout}
-				onRefresh={onRefresh}
-				review={review}
-				comments={comments}
-				stack={stack}
-				goneBase={goneBase}
-				at={location}
-				onBase={onBase}
-				repo={repo}
-			/>
-			<ScopeSwitch onScope={onScope} scope={scope} />
 			<div className={styles.split}>
 				<nav aria-label={t("files")} className={styles.navigator} data-open={navigatorOpen || undefined}>
 					<button
@@ -387,77 +378,93 @@ function StackView({
 						onClick={() => setNavigatorOpen(!navigatorOpen)}
 						type="button"
 					>
-						<span aria-hidden="true" className={styles.treeChevron}>
-							{navigatorOpen ? <ExpandMoreIcon /> : <ChevronRightIcon />}
-						</span>
-						{changed === undefined ? <Text>{t("files")}</Text> : <Summary changed={changed} />}
-						{shown?.kind === "one" ? <span className={styles.navigatorFile}>{shown.file.path}</span> : null}
+						{navigatorOpen ? <ExpandMoreIcon /> : <ChevronRightIcon />}
+						<Summary changed={changed} />
 					</button>
+					<div className={styles.navigatorSummary}>
+						<Summary changed={changed} />
+					</div>
 					<div className={styles.navigatorBody}>
-						{scope === "branch" ? (
-							<Revisions
-								onAll={() => setPicked(ALL)}
-								onPick={pick}
-								picked={picked}
-								range={range}
-								stack={stack}
+						<ScopeRow at={location} onBase={onBase} onScope={onScope} repo={repo} scope={scope} stack={stack} />
+						<div className={styles.lists}>
+							{uncommitted ? null : (
+								<Revisions
+									onAll={() => setPicked(ALL)}
+									onPick={pick}
+									picked={picked}
+									range={range}
+									stack={stack}
+								/>
+							)}
+							{changed !== undefined && list !== undefined ? (
+								<div
+									data-stale={stale ? "" : undefined}
+									aria-disabled={stale || undefined}
+									data-review-file-list=""
+								>
+									<FileList changed={changed} listed shared={list} />
+									{changed.cut ? <Text className={styles.note}>{t("filesCut")}</Text> : null}
+								</div>
+							) : null}
+						</div>
+						{uncommitted ? (
+							<CommitBox
+								at={location}
+								clean={working === undefined}
+								onDone={onRefresh}
+								repo={repo}
+								seen={seen}
 							/>
-						) : null}
-						{changed !== undefined ? (
-							<div className={styles.navigatorSummary}>
-								<Summary changed={changed} />
-							</div>
-						) : null}
-						{changed !== undefined && tree !== undefined ? (
-							<div
-								data-stale={stale ? "" : undefined}
-								aria-disabled={stale || undefined}
-								data-review-file-list=""
-							>
-								<FileTree depth={0} listed nodes={nodes} shared={tree} />
-								{changed.cut ? <Text className={styles.note}>{t("filesCut")}</Text> : null}
-							</div>
 						) : null}
 					</div>
 				</nav>
-				<div
-					className={styles.diffs}
-					data-review-diffs=""
-					ref={diffs}
-					inert={listing !== undefined && range !== undefined && !sameRange(listing.place.range, range)}
-				>
-					{range === undefined ? (
-						<Text className={styles.note}>{t(uncommitted ? "noUncommitted" : "noBranchChanges")}</Text>
-					) : null}
-					{range !== undefined && files.kind === "loading" ? (
-						<Text className={styles.note}>{t("loading")}</Text>
-					) : null}
-					{files.kind === "failed" ? <ErrorLine text={files.error} /> : null}
-					{listing !== undefined ? (
-						<LoadAll value={query !== ""}>
-							<Diffs
-								onDiscard={uncommitted ? discard : undefined}
-								byFile={byFile}
-								changed={listing.changed}
-								layout={layout}
-								many={many}
-								onAll={() => setShown(undefined)}
-								onOpen={onOpen}
-								onViewed={onViewed}
-								opened={opened}
-								place={listing.place}
-								review={review}
-								shown={shown}
-								stale={stale}
-								viewed={viewed}
-							/>
-						</LoadAll>
-					) : null}
+				<div className={styles.main}>
+					<Head
+						comments={comments}
+						goneBase={goneBase}
+						layout={layout}
+						onLayout={setLayout}
+						onRefresh={onRefresh}
+						review={review}
+						scope={scope}
+						stack={stack}
+					/>
+					<FindBar diffs={diffs} onQuery={setQuery} query={query} />
+					<div
+						className={styles.diffs}
+						data-review-diffs=""
+						ref={diffs}
+						inert={listing !== undefined && range !== undefined && !sameRange(listing.place.range, range)}
+					>
+						{range === undefined ? (
+							<Text className={styles.note}>{t(uncommitted ? "noUncommitted" : "noBranchChanges")}</Text>
+						) : null}
+						{range !== undefined && files.kind === "loading" ? (
+							<Text className={styles.note}>{t("loading")}</Text>
+						) : null}
+						{files.kind === "failed" ? <ErrorLine text={files.error} /> : null}
+						{listing !== undefined ? (
+							<LoadAll value={query !== ""}>
+								<Diffs
+									byFile={byFile}
+									changed={listing.changed}
+									layout={layout}
+									many={many}
+									onAll={() => setShown(undefined)}
+									onOpen={onOpen}
+									onViewed={onViewed}
+									opened={opened}
+									place={listing.place}
+									review={review}
+									shown={shown}
+									stale={stale}
+									viewed={viewed}
+								/>
+							</LoadAll>
+						) : null}
+					</div>
 				</div>
 			</div>
-			{uncommitted ? (
-				<CommitBox at={location} clean={working === undefined} onDone={onRefresh} repo={repo} seen={seen} />
-			) : null}
 		</div>
 	);
 }
@@ -517,26 +524,27 @@ const NO_THREADS: readonly Thread[] = [];
 /** What the reader does to scroll: any of it ends a jump's hold on its file. */
 const READER_SCROLLS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
-/** A range's summary: how many files changed (a new folder's counted whole), lines added and removed. */
-function Summary({ changed }: { readonly changed: ChangedFiles }) {
+/** The list's head: how many files changed (a new folder's counted whole), lines added and removed. */
+function Summary({ changed }: { readonly changed: ChangedFiles | undefined }) {
 	const { t } = useMessages(messages);
 	let count = 0;
 	let additions = 0;
 	let deletions = 0;
-	for (const file of changed.files) {
+	for (const file of changed?.files ?? []) {
 		count++;
 		additions += file.additions;
 		deletions += file.deletions;
 	}
-	for (const folder of changed.folders) count += folder.files;
+	for (const folder of changed?.folders ?? []) count += folder.files;
 	return (
-		<span className={styles.summary}>
-			<Text>{t("filesChanged", count)}</Text>
+		<>
+			<span className={styles.title}>{t("changesTitle")}</span>
+			<span className={styles.chip}>{t("filesChip", count)}</span>
 			<span className={styles.counts}>
 				<span className={styles.added}>{`+${additions}`}</span>
 				<span className={styles.removed}>{`−${deletions}`}</span>
 			</span>
-		</span>
+		</>
 	);
 }
 
@@ -558,10 +566,8 @@ function Diffs({
 	opened,
 	onOpen,
 	onAll,
-	onDiscard,
 	stale,
 }: {
-	readonly onDiscard: ((file: ChangedFile, ctx: Context) => Promise<unknown>) | undefined;
 	readonly changed: ChangedFiles;
 	readonly shown: Shown | undefined;
 	readonly many: boolean;
@@ -614,7 +620,6 @@ function Diffs({
 			file={file}
 			key={file.path}
 			layout={layout}
-			onDiscard={onDiscard}
 			onOpen={onOpen}
 			onViewed={onViewed}
 			opened={opened.get(file.path) ?? (one || file.additions + file.deletions <= MANY_LINES)}
@@ -662,7 +667,7 @@ function Diffs({
 	);
 }
 
-/** The pane's head: branch and base, Send, the layout, Refresh. */
+/** The diffs' head: what is compared, Send, the layout, Refresh. */
 function Head({
 	stack,
 	review,
@@ -671,14 +676,10 @@ function Head({
 	onLayout,
 	onRefresh,
 	goneBase,
-	at,
-	repo,
-	onBase,
+	scope,
 }: {
+	readonly scope: Scope;
 	readonly goneBase: string | undefined;
-	readonly at: Location;
-	readonly repo: Repo;
-	readonly onBase: (base: string | undefined) => void;
 	readonly stack: Stack;
 	readonly review: Review;
 	readonly comments: readonly Comment[];
@@ -688,9 +689,6 @@ function Head({
 }) {
 	const { t } = useMessages(messages);
 	const me = useMe();
-	const openMenu = useOpenCommandMenu();
-	const pickBase = () =>
-		openMenu?.({ title: t("compareWith"), page: <BaseChoices at={at} onPick={onBase} repo={repo} /> });
 	const action = useAction(review);
 	const drafts = comments.filter(
 		(comment) =>
@@ -700,26 +698,13 @@ function Head({
 			comment.author.person === me.person,
 	).length;
 	const branch = stack.branch === "" ? t("detached") : stack.branch;
+	const compared = scope === "branch" && stack.base !== null ? t("versus", branch, stack.base.name) : branch;
 	return (
 		<header className={styles.head}>
 			<div className={styles.headLine}>
-				<span aria-hidden="true" className={styles.headIcon}>
-					<CallSplitIcon />
+				<span className={styles.title} data-review-branch="" title={compared}>
+					{compared}
 				</span>
-				<Text className={styles.branch} data-review-branch="">
-					<span title={branch}>{branch}</span>
-				</Text>
-				<button
-					aria-label={t("compareWith")}
-					className={styles.base}
-					data-review-base=""
-					onClick={pickBase}
-					title={t("compareWith")}
-					type="button"
-				>
-					<span>{stack.base === null ? t("compareWith") : t("branchBase", stack.base.name)}</span>
-					<ExpandMoreIcon />
-				</button>
 				<div className={styles.headTools}>
 					<SegmentedControl.Root<Layout>
 						aria-label={t("layout")}
@@ -774,7 +759,7 @@ function Head({
 				</div>
 			</div>
 			{goneBase === undefined ? null : <Text className={styles.note}>{t("baseGone", goneBase)}</Text>}
-			{stack.base === null ? <Text className={styles.note}>{t("noBase")}</Text> : null}
+			{scope === "branch" && stack.base === null ? <Text className={styles.note}>{t("noBase")}</Text> : null}
 			{drafts > 0 ? (
 				<div className={styles.sendLine}>
 					<Text className={styles.note}>{t("sendHint")}</Text>
@@ -794,25 +779,63 @@ function Head({
 	);
 }
 
-/** The switch between the uncommitted changes and the branch. */
-function ScopeSwitch({ scope, onScope }: { readonly scope: Scope; readonly onScope: (scope: Scope) => void }) {
+/** The switch between the uncommitted changes and the branch, and for the branch what it is compared with. */
+function ScopeRow({
+	scope,
+	onScope,
+	stack,
+	at,
+	repo,
+	onBase,
+}: {
+	readonly scope: Scope;
+	readonly onScope: (scope: Scope) => void;
+	readonly stack: Stack;
+	readonly at: Location;
+	readonly repo: Repo;
+	readonly onBase: (base: string | undefined) => void;
+}) {
 	const { t } = useMessages(messages);
+	const openMenu = useOpenCommandMenu();
+	const commits = stack.revisions.filter((revision) => revision.kind === "commit").length;
 	return (
-		<SegmentedControl.Root<Scope>
-			aria-label={t("scope")}
-			className={styles.scope}
-			density="compact"
-			value={[scope]}
-			onValueChange={([next]) => {
-				if (next !== undefined) onScope(next);
-			}}
-		>
-			{SCOPES.map((each) => (
-				<SegmentedControl.Item data-review-scope={each} key={each} value={each}>
-					{each === "uncommitted" ? t("uncommitted") : t("branchScope")}
-				</SegmentedControl.Item>
-			))}
-		</SegmentedControl.Root>
+		<div className={styles.scopeRow}>
+			<fieldset aria-label={t("scope")} className={styles.scope}>
+				{SCOPES.map((each) => (
+					<button
+						aria-pressed={each === scope}
+						className={styles.scopeItem}
+						data-review-scope={each}
+						key={each}
+						onClick={() => onScope(each)}
+						type="button"
+					>
+						{each === "uncommitted" ? t("uncommitted") : t("branchScope")}
+					</button>
+				))}
+			</fieldset>
+			{scope === "uncommitted" ? null : (
+				<span className={styles.compared}>
+					<button
+						aria-label={t("compareWith")}
+						className={styles.base}
+						data-review-base=""
+						onClick={() =>
+							openMenu?.({
+								title: t("compareWith"),
+								page: <BaseChoices at={at} onPick={onBase} repo={repo} />,
+							})
+						}
+						title={t("compareWith")}
+						type="button"
+					>
+						<span>{stack.base === null ? t("compareWith") : stack.base.name}</span>
+						<ExpandMoreIcon />
+					</button>
+					<span className={styles.commitCount}>{`· ${t("commits", commits)}${stack.cut ? "+" : ""}`}</span>
+				</span>
+			)}
+		</div>
 	);
 }
 
@@ -858,7 +881,9 @@ function Revisions({
 				type="button"
 			>
 				<span className={styles.revisionTitle}>{t("allChanges")}</span>
-				<span className={styles.revisionMeta}>{t("commits", commits.length)}</span>
+				<span className={styles.revisionMeta}>
+					{commits.length < revisions.length ? t("workingToo") : t("commits", commits.length)}
+				</span>
 			</button>
 			{listed.map((revision) => (
 				<RevisionRow
@@ -880,7 +905,6 @@ function Revisions({
 				</Button>
 			) : null}
 			{stack.cut && listed.length === commits.length ? <Text className={styles.note}>{t("stackCut")}</Text> : null}
-			{commits.length > 1 ? <Text className={styles.hint}>{t("pickHint")}</Text> : null}
 		</nav>
 	);
 }
@@ -895,6 +919,7 @@ const RevisionRow = memo(function RevisionRow({
 	readonly picked: boolean;
 	readonly onPick: (revision: string, extend: boolean) => void;
 }) {
+	const { t } = useMessages(messages);
 	return (
 		<button
 			aria-pressed={picked}
@@ -902,12 +927,13 @@ const RevisionRow = memo(function RevisionRow({
 			data-picked={picked || undefined}
 			data-review-revision={revision.revision}
 			onClick={(event) => onPick(revision.revision, event.shiftKey)}
+			title={`${revision.title}\n${revision.author}\n\n${t("pickHint")}`}
 			type="button"
 		>
 			<code className={styles.sha}>{revision.short}</code>
 			<span className={styles.revisionTitle}>{revision.title}</span>
 			<span className={styles.revisionMeta}>
-				{revision.author} · <TimeAgo at={revision.at} />
+				<TimeAgo at={revision.at} />
 			</span>
 		</button>
 	);
