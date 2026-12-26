@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "afzal.projects",
+	"version": "0.1.0",
+	"title": "Projects",
+	"description": "One conversation that coordinates a stream of work: it starts threads, tracks them, and keeps their shared goal, instructions, memory and files. Modelled on Claude's Projects.",
+	"icon": "layers",
+	"requires": ["pi.sessions", "pi.transcript", "pi.harness"]
+}
