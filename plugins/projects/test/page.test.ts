@@ -2,9 +2,10 @@
 // a thread's question from the main conversation, starts a suggested thread, and pauses. `SHOTS=<folder>` keeps
 // screenshots.
 import assert from "node:assert/strict";
-import { mkdir, rm } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import {
 	callAnswer,
@@ -159,10 +160,19 @@ it("makes a project from the dialog, starts a suggested thread and resolves it",
 	);
 	await page.open("/?app=afzal.projects.app");
 	await page.browser.click("[data-projects-make]");
-	await has("[data-projects-new]");
+	await has('[data-projects-new] fieldset[data-providers-picker="pick"]');
+	await page.browser.wait(
+		"/Faux/i.test(document.querySelector('[data-projects-new] fieldset[data-providers-picker]').innerText)",
+	);
 	await page.browser.type("#afzal-projects-name", "Notes lab");
 	await page.browser.wait("!document.querySelector('[data-projects-new] button[type=submit]').disabled");
 	await shot("dialog-filled");
+	await page.browser.click('[data-projects-new] [aria-label="Add context"]');
+	await page.browser.click('[role="menu"] [role="menuitem"]');
+	await has("[data-files-use]");
+	await shot("dialog-folders");
+	await page.browser.escape();
+	await page.browser.wait("document.querySelector('[data-files-use]') === null");
 	await page.browser.click("[data-projects-new] button[type=submit]");
 	await has("[data-projects-starters]");
 	await shows("Ready to get started on Notes lab.");
@@ -194,4 +204,59 @@ it("shows one side at a time on a phone", async () => {
 	await page.open(at.address);
 	await page.browser.click("[data-projects-back]");
 	await has("[data-projects-browse]");
+});
+
+it("says when the models can't be shown, tries again, and makes the project without them", async () => {
+	// Pi's own providers plugin, its list of models failing while the test says so.
+	const flag = globalThis as { modelsFail?: boolean };
+	const providers = join(dirname(plugins), "providers");
+	const builtIn = fileURLToPath(
+		new URL("../../../node_modules/@earendil-works/pi-roam/plugins/providers", import.meta.url),
+	);
+	await cp(builtIn, providers, { recursive: true });
+	const served = join(providers, "session-models.ts");
+	const source = await readFile(served, "utf8");
+	const anchor = "const models = self.get(SessionModelSet, { workspace, agents });";
+	assert.ok(source.includes(anchor));
+	await writeFile(
+		served,
+		source.replace(anchor, `if ((globalThis as any).modelsFail) throw new Error("no models today");\n${anchor}`),
+	);
+	await page.close(context);
+	page = await openPage(
+		{
+			plugins: [plugins, TEST_MODEL_PROVIDER],
+			leaveOut: ["providers"],
+			shipped: [providers],
+			as: owner,
+			viewport: DESKTOP,
+		},
+		context,
+	);
+	at = await lab(page.server, page.as, { coordinator: ["Noted."], thread: ["Listed."] }, { repo: false });
+	flag.modelsFail = true;
+	try {
+		await page.open(`${at.address}/-/~settings/general`);
+		await has("[data-projects-settings] [data-projects-models-problem] button");
+		await shot("settings-models-failed");
+		await page.open("/?app=afzal.projects.app");
+		await page.browser.click("[data-projects-make]");
+		await has("[data-projects-new] [data-projects-models-problem] button");
+		await shows("The default model");
+		await shot("dialog-models-failed");
+
+		await page.browser.type("#afzal-projects-name", "Without models");
+		await page.browser.click("[data-projects-new] button[type=submit]:not(:disabled)");
+		await shows("Ready to get started on Without models.");
+
+		await page.open("/?app=afzal.projects.app");
+		await page.browser.click("[data-projects-make]");
+		await has("[data-projects-new] [data-projects-models-problem] button");
+		flag.modelsFail = false;
+		await page.browser.click("[data-projects-new] [data-projects-models-problem] button");
+		await has('[data-projects-new] fieldset[data-providers-picker="pick"]');
+		await page.browser.wait("document.querySelector('[data-projects-models-problem]') === null");
+	} finally {
+		delete flag.modelsFail;
+	}
 });

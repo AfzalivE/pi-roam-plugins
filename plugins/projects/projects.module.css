@@ -1066,3 +1066,10 @@
 		display: none;
 	}
 }
+
+.modelsProblem {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}

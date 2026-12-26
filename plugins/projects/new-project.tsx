@@ -7,6 +7,7 @@ import {
 	type SessionId,
 	ThingsList,
 	until,
+	type Workspace,
 	type WorkspaceId,
 	withAbortSignal,
 	withTicks,
@@ -19,6 +20,7 @@ import {
 	DescriptionIcon,
 	ErrorLine,
 	FolderIcon,
+	type Held,
 	Menu,
 	SheetFrame,
 	UploadFileIcon,
@@ -31,7 +33,7 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { FolderPicker } from "@earendil-works/pi-roam/v1/web/files";
-import { firstOffered, ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { firstOffered } from "@earendil-works/pi-roam/v1/web/providers";
 import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type DragEvent, useRef, useState } from "react";
 import { FileInputs, type Upload, uploadsOf } from "./context-tab.tsx";
@@ -39,36 +41,57 @@ import { FILE_MAX, GOAL_MAX, HubKind, Project } from "./contract.ts";
 import { IconPicker } from "./icon.tsx";
 import { type ColorName, type IconName, lookOf } from "./look.ts";
 import { messages } from "./messages.ts";
+import { ModelsProblem, ProjectModelPicker, useOffered } from "./offered.tsx";
 import styles from "./projects.module.css";
 
-const NO_READ = [] as const;
 const INFO = ["info"] as const;
 
-export function NewProject({
-	first,
-	from,
-	onMade,
-	onClose,
-}: {
+type NewProjectProps = {
 	/** The person's first project: with a repository, its coordinator looks around at once. */
 	readonly first: boolean;
 	/** A session whose work the project goes on with. */
 	readonly from: SessionId | undefined;
 	readonly onMade: (project: WorkspaceId) => void;
 	readonly onClose: () => void;
+};
+
+export function NewProject(props: NewProjectProps) {
+	const { t } = useMessages(messages);
+	const place = useWorkspace(PI_WORKSPACE, INFO);
+	return (
+		<SheetFrame onClose={props.onClose} title={t("newProject")}>
+			{place.kind === "ready" ? (
+				<NewProjectForm {...props} make={place.held.can.make} pi={place.held.data.info.workspace} />
+			) : place.kind === "loading" ? (
+				<p className={styles.muted}>{t("loading")}</p>
+			) : (
+				<ErrorLine text={place.kind === "failed" ? place.error : (place.why ?? t("mayNot"))} />
+			)}
+		</SheetFrame>
+	);
+}
+
+/** The dialog's form, once Pi's id is known: its models, defaults and folders are asked for by that id. */
+function NewProjectForm({
+	pi,
+	make,
+	first,
+	from,
+	onMade,
+	onClose,
+}: NewProjectProps & {
+	readonly pi: WorkspaceId;
+	readonly make: Held<typeof Workspace, typeof INFO>["can"]["make"];
 }) {
 	const { t } = useMessages(messages);
 	const host = useHost();
-	const place = useWorkspace(PI_WORKSPACE, NO_READ);
-	const make = place.kind === "ready" ? place.held.can.make : undefined;
-	const devices = useThings(PI_WORKSPACE, { kind: ThisDevice });
+	const devices = useThings(pi, { kind: ThisDevice });
 	const machine = devices.kind === "ready" ? (devices.rows[0]?.thing as MachineId | undefined) : undefined;
-	const offered = useSessionModels(PI_WORKSPACE, "new");
-	const models = offered.kind === "ready" ? offered.rows : undefined;
-	const nearest = useNearestDefaults(PI_WORKSPACE);
+	const offered = useOffered(pi);
+	const nearest = useNearestDefaults(pi);
 	const preset = nearest.kind === "ready" ? (nearest.defaults?.model ?? null) : null;
 	const [chosen, setChosen] = useState<ModelChoice>();
-	const model = chosen ?? preset ?? firstOffered(models);
+	const model = chosen ?? preset ?? firstOffered(offered.rows);
 	const action = useAction();
 	const source = useWorkspace(from, INFO);
 	const [typed, setName] = useState<string>();
@@ -136,7 +159,7 @@ export function NewProject({
 	};
 	const ready = name.trim() !== "" && make !== undefined;
 	return (
-		<SheetFrame onClose={onClose} title={t("newProject")}>
+		<>
 			<form
 				data-projects-new=""
 				onSubmit={(event) => {
@@ -241,7 +264,8 @@ export function NewProject({
 					</section>
 					<div className={styles.field}>
 						<span>{t("model")}</span>
-						<ModelPicker addProvidersAt={PI_WORKSPACE} models={models} onChange={setChosen} value={model} />
+						<ProjectModelPicker addProvidersAt={pi} offered={offered} onChange={setChosen} value={model} />
+						<ModelsProblem offered={offered} />
 					</div>
 					<ErrorLine text={action.error} />
 					<div className={styles.actions}>
@@ -262,10 +286,10 @@ export function NewProject({
 						sheet.close();
 						setFolders([...new Set([...folders, folder])]);
 					}}
-					workspace={PI_WORKSPACE}
+					workspace={pi}
 				/>
 			) : null}
-		</SheetFrame>
+		</>
 	);
 }
 
